@@ -20,9 +20,14 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
 .list{margin-top:14px}.row{display:grid;grid-template-columns:2ch minmax(0,1fr) 44px;align-items:center;gap:12px;padding:8px 12px;border-top:1px solid var(--line);min-height:62px}.number{font-size:13px;color:var(--sub);text-align:right}.en{font-weight:600;overflow-wrap:anywhere}.zh{overflow-wrap:anywhere}.reveal{border:0;background:none;color:var(--accent);padding:0;min-height:28px}
 .play{width:44px;height:44px;border:0;border-radius:9px;background:var(--soft);color:var(--accent);display:grid;place-items:center}.play[aria-pressed=true]{background:#2563a8;color:#fff}.play svg{width:20px;height:20px}.empty{padding:24px;text-align:center;color:var(--sub)}#status:empty{display:none}#status{margin:10px 0;color:var(--sub)}
 @media(max-width:580px){nav{grid-template-columns:repeat(5,minmax(0,1fr))}}
+
+.library{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 14px}
+.library a{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:5px 12px;border-radius:8px;background:var(--soft);color:var(--accent);text-decoration:none;font:600 14px/1.35 system-ui,sans-serif}
+.library a[aria-current=page]{background:#2563a8;color:#fff}
 </style>
 <main>
 <a href="../">‹ 返回课表</a>
+<nav class="library" aria-label="复习资料"><a href="./index.html" aria-current="page">完整词组</a><a href="./sentences.html">逐句背诵</a><a href="./text-a.html">课文对照</a></nav>
 <h1>医学英语词组</h1>
 <p class="caption">Units 1–8 · Task 2 / Expressions · 248 条</p>
 <div class="controls">
