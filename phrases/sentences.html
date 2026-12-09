@@ -102,6 +102,7 @@ function render() {
     lists.push(list);
   }
   result.replaceChildren(...(lists.length ? lists : [element('p','empty','未找到匹配的句子')]));
+  syncToggle();
   for (const button of nav.children) button.setAttribute('aria-pressed', String(Number(button.dataset.unit) === (query ? 0 : selected)));
 }
 for (const n of [0,...units.map(unit=>unit.n)]) {
@@ -112,11 +113,17 @@ for (const n of [0,...units.map(unit=>unit.n)]) {
   nav.append(button);
 }
 search.addEventListener('input',render);
+function syncToggle() {
+  const anyOpen = Boolean(result.querySelector('details[open]'));
+  toggle.removeAttribute('aria-pressed');
+  toggle.textContent = anyOpen ? '隐藏英文' : '展开英文';
+}
+result.addEventListener('toggle', syncToggle, true);
 toggle.addEventListener('click',() => {
-  expanded = !expanded;
-  toggle.setAttribute('aria-pressed',String(expanded));
-  toggle.textContent = expanded ? '收起英文' : '展开英文';
+  expanded = !result.querySelector('details[open]');
+  if (!expanded && 'speechSynthesis' in window) speechSynthesis.cancel();
   result.querySelectorAll('details').forEach(card => card.open = expanded);
+  syncToggle();
 });
 render();
 </script>

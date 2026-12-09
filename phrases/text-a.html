@@ -123,6 +123,12 @@
   /* 单栏模式 */
   body.solo-en .col-zh, body.solo-zh .col-en{display:none}
   body.solo-en .g, body.solo-zh .g{grid-template-columns:1fr}
+  body.solo-zh .col-zh{order:-1}
+  body.solo-zh .g.revealed .col-en{display:block;margin-top:8px}
+  body.solo-zh .col-en .sen:not(.revealed){display:none}
+  body.solo-zh .zsen{cursor:pointer;text-decoration:underline dotted;text-underline-offset:4px}
+  body.solo-zh .zsen[aria-expanded=true]{color:var(--hard)}
+  #recall-tip[hidden]{display:none}
 
   #tip{
     position:fixed; z-index:60; pointer-events:none; opacity:0;
@@ -180,8 +186,9 @@
     <span class="modes">
       <button data-mode="both" class="on">双栏</button>
       <button data-mode="solo-en">只看英文</button>
-      <button data-mode="solo-zh">只看中文</button>
+      <button data-mode="solo-zh">隐藏英文</button>
     </span>
+    <span id="recall-tip" hidden>点中文查看对应英文，再点收起。</span>
     <span class="hint">悬停英文句子 → 右侧整句高亮；悬停彩色词 → 中文句中再定位该词</span>
   </div>
 </header>
@@ -330,7 +337,33 @@ app.addEventListener('mouseover', e => {
   if (mk && mk.dataset.g) { markWord(mk, gid); showTip(mk, e.clientX, e.clientY); }
   else { clearWord(); tip.classList.remove('show'); }
 });
+function revealEnglish(chinese) {
+  const group = chinese.closest('.g');
+  const translations = [...group.querySelectorAll('.zsen')];
+  const originals = [...group.querySelectorAll('.sen')];
+  const targets = translations.length === originals.length
+    ? [originals[translations.indexOf(chinese)]]
+    : originals;
+  const reveal = chinese.getAttribute('aria-expanded') !== 'true';
+  targets.forEach(sentence => sentence.classList.toggle('revealed', reveal));
+  const controls = translations.length === originals.length ? [chinese] : translations;
+  controls.forEach(button => button.setAttribute('aria-expanded', String(reveal)));
+  group.classList.toggle('revealed', originals.some(sentence => sentence.classList.contains('revealed')));
+}
+
+app.addEventListener('keydown', e => {
+  if (!document.body.classList.contains('solo-zh') || !e.target.matches('.zsen')) return;
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  e.preventDefault();
+  revealEnglish(e.target);
+});
+
 app.addEventListener('click', e => {
+  const chinese = e.target.closest('.zsen');
+  if (chinese && document.body.classList.contains('solo-zh')) {
+    revealEnglish(chinese);
+    return;
+  }
   const mk = e.target.closest('.mk');
   if (!mk || !mk.dataset.g) { clearWord(); tip.classList.remove('show'); return; }
   const gid = mk.closest('.sen').dataset.gid;
@@ -357,6 +390,18 @@ document.querySelectorAll('.modes button').forEach(b => {
     b.classList.add('on');
     document.body.classList.remove('solo-en','solo-zh');
     if (b.dataset.mode !== 'both') document.body.classList.add(b.dataset.mode);
+    const recall = b.dataset.mode === 'solo-zh';
+    document.querySelector('#recall-tip').hidden = !recall;
+    app.querySelectorAll('.revealed').forEach(el => el.classList.remove('revealed'));
+    app.querySelectorAll('.zsen').forEach(el => {
+      if (recall) {
+        el.setAttribute('role','button');
+        el.setAttribute('tabindex','0');
+        el.setAttribute('aria-expanded','false');
+      } else {
+        for (const attr of ['role','tabindex','aria-expanded']) el.removeAttribute(attr);
+      }
+    });
   };
 });
 </script>

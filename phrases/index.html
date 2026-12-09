@@ -17,7 +17,7 @@ nav button,.mode{border:0;background:var(--soft);color:var(--accent);border-radi
 nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:#fff}
 .tools{display:flex;gap:8px}input{flex:1;min-width:0;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:8px 10px;min-height:44px}.mode{padding-inline:10px}
 .section-title{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:11px 12px;background:var(--soft);border-radius:11px 11px 0 0}
-.list{margin-top:14px}.row{display:grid;grid-template-columns:2ch minmax(0,1fr) 44px;align-items:center;gap:12px;padding:8px 12px;border-top:1px solid var(--line);min-height:62px}.number{font-size:13px;color:var(--sub);text-align:right}.en{font-weight:600;overflow-wrap:anywhere}.zh{overflow-wrap:anywhere}.reveal{border:0;background:none;color:var(--accent);padding:0;min-height:28px}
+.list{margin-top:14px}.row{display:grid;grid-template-columns:2ch minmax(0,1fr) 44px;align-items:center;gap:12px;padding:8px 12px;border-top:1px solid var(--line);min-height:62px}.number{font-size:13px;color:var(--sub);text-align:right}.en{font-weight:600;overflow-wrap:anywhere}.zh{overflow-wrap:anywhere}.reveal{border:0;background:none;color:var(--accent);padding:0;text-align:left;min-height:44px;text-decoration:underline dotted;text-underline-offset:4px}
 .play{width:44px;height:44px;border:0;border-radius:9px;background:var(--soft);color:var(--accent);display:grid;place-items:center}.play[aria-pressed=true]{background:#2563a8;color:#fff}.play svg{width:20px;height:20px}.empty{padding:24px;text-align:center;color:var(--sub)}#status:empty{display:none}#status{margin:10px 0;color:var(--sub)}
 @media(max-width:580px){nav{grid-template-columns:repeat(5,minmax(0,1fr))}}
 
@@ -37,6 +37,7 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
     <button class="mode" type="button" aria-pressed="false">隐藏英文</button>
   </div>
 </div>
+<p class="caption" id="practice-tip" hidden>点中文显示对应英文，再点一次收起。</p>
 <p id="status" role="status"></p>
 <div id="results"></div>
 </main>
@@ -138,15 +139,19 @@ function row(entry, unit) {
   english.lang = 'en';
   english.hidden = hidden;
   if (hidden) {
-    const reveal = element('button','reveal','显示英文');
+    const reveal = element('button','zh reveal',entry.zh);
     reveal.type = 'button';
+    english.id = 'answer-' + entry.id;
+    reveal.setAttribute('aria-controls',english.id);
+    reveal.setAttribute('aria-expanded','false');
     reveal.addEventListener('click', () => {
       english.hidden = !english.hidden;
-      reveal.textContent = english.hidden ? '显示英文' : '收起英文';
+      reveal.setAttribute('aria-expanded',String(!english.hidden));
     });
-    copy.append(reveal);
+    copy.append(reveal,english);
+  } else {
+    copy.append(english,element('div','zh',entry.zh));
   }
-  copy.append(english, element('div','zh',entry.zh));
   const play = element('button','play');
   play.type = 'button';
   play.dataset.playLabel = '播放第 ' + unit + ' 单元第 ' + entry.n + ' 条';
@@ -193,7 +198,8 @@ search.addEventListener('input', render);
 mode.addEventListener('click', () => {
   hidden = !hidden;
   mode.setAttribute('aria-pressed',String(hidden));
-  mode.textContent = hidden ? '恢复英文' : '隐藏英文';
+  mode.textContent = hidden ? '显示全部英文' : '隐藏英文';
+  document.querySelector('#practice-tip').hidden = !hidden;
   render();
 });
 render();
