@@ -51,6 +51,11 @@ async function play(unit, clip, button) {
   active = button;
   active.setAttribute('aria-pressed','true');
   try {
+    if (clip.src) {
+      audio.src = clip.src;
+      await audio.play();
+      return;
+    }
     let pack = loadPack(unit);
     if (!(pack instanceof ArrayBuffer)) {
       status.textContent = '正在载入音频…';
@@ -89,8 +94,14 @@ function show(item) {
   }
   head.append(title,photos);
   const summary = node('section',null,'panel');
-  const paragraph = node('p',item.summary,'summary');
-  paragraph.lang = 'en';
+  const summaryPairs = node('ol',null,'summary-pairs');
+  for (const [en,zh] of item.summaryPairs) {
+    const pair = node('li');
+    const english = node('div',en);
+    english.lang = 'en';
+    pair.append(english,node('div',zh,'translation'));
+    summaryPairs.append(pair);
+  }
   const listen = node('button','播放摘要','action');
   listen.type = 'button';
   listen.setAttribute('aria-pressed','false');
@@ -99,9 +110,9 @@ function show(item) {
   discussion.href = 'oral-discussion.html#topic-'+item.id;
   const actions = node('div',null,'actions');
   actions.append(listen,discussion);
-  summary.append(node('h3','English Summary'),paragraph,actions);
+  summary.append(node('h3','中英概要'),summaryPairs,actions);
   const dialogue = node('section',null,'panel');
-  dialogue.append(node('h3','英文对话原声'),node('p','自动转写，个别用词请以原声为准。','note'));
+  dialogue.append(node('h3','中英转写与原声'),node('p','自动转写，个别用词请以原声为准。','note'));
   const lines = node('div',null,'lines');
   for (const line of item.lines) {
     const button = node('button',null,'line');
@@ -111,7 +122,7 @@ function show(item) {
     spoken.lang = 'en';
     const copy = node('span');
     if (line.speaker) copy.append(node('span',line.speaker,'speaker'));
-    copy.append(spoken);
+    copy.append(spoken,node('span',line.zh,'translation'));
     button.append(node('span',timestamp(line.t0),'time'),copy);
     button.onclick = () => play(item.id,line,button);
     lines.append(button);

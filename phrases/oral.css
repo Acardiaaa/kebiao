@@ -5,3 +5,8 @@
 .topic-head,.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:14px}.photos{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin-top:12px}.photos img{display:block;width:100%;border-radius:8px;aspect-ratio:4/3;object-fit:contain;background:#171e28}.lines{display:grid}.line{background:none;border:0;border-top:1px solid var(--line);padding:10px 6px;min-height:56px;color:var(--ink);text-align:left;display:grid;grid-template-columns:48px minmax(0,1fr);gap:8px;overflow-wrap:anywhere}.line[aria-pressed=true],.line:hover{background:var(--soft);border-radius:4px}.line .time{font-variant-numeric:tabular-nums}.summary{white-space:pre-line}.actions{display:flex;gap:8px;flex-wrap:wrap}#status:empty{display:none}.panel dl{margin:0}.panel dt{font-weight:650;color:var(--accent);margin-top:12px}.panel dd{margin:4px 0 0}
 
 .speaker{display:block;color:var(--accent);font-size:12px;font-weight:650;margin-bottom:2px}
+
+.translation{display:block;color:var(--sub);font-size:14px;margin-top:4px}
+.summary-pairs{margin:0 0 14px;padding-left:24px}
+.summary-pairs li+li{margin-top:9px}
+.panel dl dd .translation{margin-bottom:8px}
