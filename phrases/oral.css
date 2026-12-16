@@ -10,3 +10,8 @@
 .summary-pairs{margin:0 0 14px;padding-left:24px}
 .summary-pairs li+li{margin-top:9px}
 .panel dl dd .translation{margin-bottom:8px}
+
+.action[aria-pressed=true]{background:#2563a8;color:#fff}
+#loop-all{margin:0 0 10px}
+.expression{grid-template-columns:70px minmax(0,1fr)}
+.panel h2+.lines{margin-top:12px}

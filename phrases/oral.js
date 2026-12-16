@@ -1,5 +1,6 @@
 const topics = JSON.parse(document.querySelector('#data').textContent);
 const nav = document.querySelector('#topics');
+const loopAll = document.querySelector('#loop-all');
 const topic = document.querySelector('#topic');
 const status = document.querySelector('#status');
 const audio = new Audio();
@@ -33,6 +34,7 @@ function loadPack(unit) {
 function stop() {
   request++;
   audio.pause();
+  audio.loop = false;
   if (active) active.setAttribute('aria-pressed','false');
   active = null;
   if (clipUrl) {
@@ -42,13 +44,14 @@ function stop() {
   }
 }
 audio.addEventListener('ended',stop);
-async function play(unit, clip, button) {
+async function play(unit, clip, button, repeat = false) {
   const same = active === button;
   stop();
   status.textContent = '';
   if (same) return;
   const current = request;
   active = button;
+  audio.loop = repeat;
   active.setAttribute('aria-pressed','true');
   try {
     if (clip.src) {
@@ -78,7 +81,7 @@ function timestamp(seconds) {
   return Math.floor(t/60) + ':' + String(t%60).padStart(2,'0');
 }
 function show(item) {
-  stop();
+  if (active !== loopAll) stop();
   status.textContent = '';
   [...nav.children].forEach((button,i) => button.setAttribute('aria-pressed',String(i + 1 === item.id)));
   Promise.resolve(loadPack(item.id)).catch(() => {});
@@ -106,10 +109,14 @@ function show(item) {
   listen.type = 'button';
   listen.setAttribute('aria-pressed','false');
   listen.onclick = () => play(item.id,item.summaryClip,listen);
-  const discussion = node('a','打开讨论稿','action');
+  const repeat = node('button','循环本篇','action');
+  repeat.type = 'button';
+  repeat.setAttribute('aria-pressed','false');
+  repeat.onclick = () => play(item.id,item.summaryClip,repeat,true);
+  const discussion = node('a','讨论表达','action');
   discussion.href = 'oral-discussion.html#topic-'+item.id;
   const actions = node('div',null,'actions');
-  actions.append(listen,discussion);
+  actions.append(listen,repeat,discussion);
   summary.append(node('h3','中英概要'),summaryPairs,actions);
   const dialogue = node('section',null,'panel');
   dialogue.append(node('h3','中英转写与原声'),node('p','自动转写，个别用词请以原声为准。','note'));
@@ -136,4 +143,5 @@ for (const item of topics) {
   button.onclick = () => show(item);
   nav.append(button);
 }
+loopAll.onclick = () => play(null,{src:'oral-summary-loop.mp3'},loopAll,true);
 show(topics[0]);
