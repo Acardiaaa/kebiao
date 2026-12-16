@@ -169,7 +169,7 @@ for (const item of topics) {
   button.onclick = () => show(item);
   nav.append(button);
 }
-loopAll.onclick = () => play(null,{src:'oral-summary-loop.mp3'},loopAll,true);
+loopAll.onclick = () => play(null,{src:'oral-summary-loop.mp3?v=wording'},loopAll,true);
 const params = new URLSearchParams(location.search);
 const initial = topics.find(item => String(item.id) === params.get('topic')) ?? topics[0];
 show(initial);
