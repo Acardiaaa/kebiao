@@ -14,6 +14,9 @@
   let cursor = null;
   const scope = controls.querySelector('#review-unit');
   const order = controls.querySelector('#review-order');
+  const size = controls.querySelector('#review-size');
+  const newBatch = controls.querySelector('#review-new-batch');
+  const sizes = new Set(['5','10','15','20','30','all']);
   const counters = controls.querySelector('#review-counts');
   const position = controls.querySelector('#review-position');
   const meter = controls.querySelector('#review-meter');
@@ -31,6 +34,8 @@
     const saved = JSON.parse(localStorage.getItem(key));
     if (saved && saved.ratings && saved.rounds && /^[0-8]$/.test(saved.unit)) data = saved;
   } catch {}
+  data.size = sizes.has(data.size) ? data.size : '10';
+  size.value = data.size;
   scope.value = data.unit;
   order.value = data.order === 'random' ? 'random' : 'sequence';
 
@@ -61,22 +66,43 @@
     return [...primary, ...repeat];
   }
 
-  function startRound(number) {
-    const candidates = scopedItems().filter(item => data.ratings[item.id] !== 'mastered');
-    const due = candidates.filter(item => data.ratings[item.id] !== 'known' || number % 2 === 1);
-    if (!due.length && candidates.length) return startRound(number + 1);
-    const first = due.map(item => item.id);
-    const extra = due.filter(item => data.ratings[item.id] === 'again').map(item => item.id);
-    return { number, done: 0, history: [], queue: arrange(first, extra) };
+  function makeBatch(prior, preferred = []) {
+    const candidates = scopedItems().filter(item => data.ratings[item.id] !== 'mastered').map(item => item.id);
+    const visited = new Set(prior?.batch.visited ?? []);
+    let available = candidates.filter(id => !visited.has(id));
+    if (!available.length) {
+      visited.clear();
+      const previous = new Set(prior?.batch.ids ?? []);
+      const others = candidates.filter(id => !previous.has(id));
+      available = others.length ? others : candidates;
+    }
+    const ordered = order.value === 'random' ? shuffled(available) : available;
+    const allowed = new Set(available);
+    const pool = [...new Set([...preferred.filter(id => allowed.has(id)),...ordered])];
+    const limit = data.size === 'all' ? pool.length : Number(data.size);
+    const ids = pool.slice(0,limit);
+    ids.forEach(id => visited.add(id));
+    return {
+      ids, visited: [...visited], size: data.size,
+      number: (prior?.batch.number ?? 0) + 1
+    };
+  }
+
+  function startRound(number, batch) {
+    const candidates = batch.ids.filter(id => data.ratings[id] !== 'mastered');
+    const due = candidates.filter(id => data.ratings[id] !== 'known' || number % 2 === 1);
+    if (!due.length && candidates.length) return startRound(number + 1,batch);
+    const extra = due.filter(id => data.ratings[id] === 'again');
+    return { batch, number, done: 0, history: [], queue: arrange(due,extra) };
   }
 
   function round() {
     const current = data.rounds[scope.value];
-    if (current && Array.isArray(current.queue) && Number.isInteger(current.number) && Number.isInteger(current.done)) {
-      if (!Array.isArray(current.history)) current.history = [];
+    if (current?.batch?.size === data.size && Array.isArray(current.queue) && Number.isInteger(current.number)) {
       return current;
     }
-    return (data.rounds[scope.value] = startRound(1));
+    const preferred = Array.isArray(current?.queue) ? current.queue : [];
+    return (data.rounds[scope.value] = startRound(1,makeBatch(null,preferred)));
   }
 
   function reveal(show) {
@@ -105,15 +131,18 @@
     forward.disabled = index >= available - (current.queue.length ? 1 : 0);
     const remaining = current.queue.length;
     const counts = { again: 0, known: 0, mastered: 0 };
-    for (const { id } of scopedItems()) {
+    for (const id of current.batch.ids) {
       const rating = data.ratings[id];
       if (Object.hasOwn(counts, rating)) counts[rating]++;
     }
-    const total = scopedItems().length;
+    const total = current.batch.ids.length;
+    const batchIds = new Set(current.batch.ids);
+    const hasOther = scopedItems().some(({ id }) => !batchIds.has(id) && data.ratings[id] !== 'mastered');
+    newBatch.disabled = data.size === 'all' || !hasOther;
     const unseen = total - counts.again - counts.known - counts.mastered;
-    counters.textContent = '未练 ' + unseen + ' · 不会 ' + counts.again + ' · 会了 ' + counts.known + ' · 已掌握 ' + counts.mastered;
+    counters.textContent = '本组 ' + total + ' 条 · 未练 ' + unseen + ' · 不会 ' + counts.again + ' · 会了 ' + counts.known + ' · 已掌握 ' + counts.mastered;
     const older = current.done - current.history.length;
-    position.textContent = '第 ' + current.number + ' 轮 · ' + (item
+    position.textContent = '第 ' + current.batch.number + ' 组 · 第 ' + current.number + ' 轮 · ' + (item
       ? '第 ' + (older + index + 1) + ' / ' + (current.done + remaining) + ' 张' + (lookingBack ? ' · 已练过' : '')
       : '本轮结束');
     meter.max = Math.max(1, current.done + remaining);
@@ -121,7 +150,9 @@
     card.hidden = !item;
     next.hidden = remaining > 0 || counts.mastered === total;
     end.hidden = Boolean(item);
-    end.textContent = counts.mastered === total ? '这组词组都已掌握。' : '下一轮会优先复习不会的词组。';
+    end.textContent = counts.mastered === total
+      ? (hasOther ? '这组词组都已掌握，可以换下一组。' : '所选范围的词组都已掌握。')
+      : '下一轮会优先复习本组不会的词组。';
     if (item) {
       const rating = ratingLabels[data.ratings[item.id]] ?? '未标记';
       controls.querySelector('#review-label').textContent = 'Unit ' + item.unit + ' · 第 ' + item.n + ' 条 · ' + rating;
@@ -187,6 +218,17 @@
     if (item) toggleFavorite(item);
   });
   scope.addEventListener('change', () => { data.unit = scope.value; cursor = null; paint(); });
+  size.addEventListener('change', () => {
+    data.size = size.value;
+    cursor = null;
+    paint();
+  });
+  newBatch.addEventListener('click', () => {
+    if (newBatch.disabled) return;
+    cursor = null;
+    data.rounds[scope.value] = startRound(1,makeBatch(round()));
+    paint();
+  });
   order.addEventListener('change', () => {
     data.order = order.value;
     cursor = null;
@@ -210,7 +252,8 @@
   controls.querySelectorAll('[data-rating]').forEach(button => button.addEventListener('click', () => mark(button.dataset.rating)));
   next.addEventListener('click', () => {
     cursor = null;
-    data.rounds[scope.value] = startRound(round().number + 1);
+    const current = round();
+    data.rounds[scope.value] = startRound(current.number + 1,current.batch);
     paint();
     toggle.focus();
   });

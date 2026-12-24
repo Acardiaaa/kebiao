@@ -28,6 +28,8 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
 .review-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
 #flashcards[hidden],#phrase-list[hidden],#flashcards [hidden]{display:none}
 #flashcards .controls{grid-template-columns:1fr 1fr}
+#review-new-batch{align-self:end}
+#review-new-batch:disabled{opacity:.5;cursor:default}
 #flashcards label{display:grid;gap:4px;font-weight:600}
 #flashcards select{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;padding:5px}
 #review-counts,#review-position{margin:10px 0 4px}
@@ -64,6 +66,12 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
   <div class="controls">
     <label>单元 <select id="review-unit"><option value="0">全部单元</option><option value="1">Unit 1</option><option value="2">Unit 2</option><option value="3">Unit 3</option><option value="4">Unit 4</option><option value="5">Unit 5</option><option value="6">Unit 6</option><option value="7">Unit 7</option><option value="8">Unit 8</option></select></label>
     <label>顺序 <select id="review-order"><option value="sequence">按课本顺序</option><option value="random">随机</option></select></label>
+    <label>每组词数 <select id="review-size">
+      <option value="5">5 条</option><option value="10" selected>10 条</option>
+      <option value="15">15 条</option><option value="20">20 条</option>
+      <option value="30">30 条</option><option value="all">全部</option>
+    </select></label>
+    <button type="button" class="mode" id="review-new-batch">换下一组</button>
   </div>
   <p class="caption" id="review-counts"></p>
   <p class="caption" id="review-position"></p>
@@ -136,7 +144,7 @@ function toggleFavorite(entry) {
 }
 
 function renderFavorites() {
-  const rows = units.flatMap(unit => unit.entries.filter(entry => favoriteIds.has(entry.id)).map(entry => row(entry,unit.number)));
+  const rows = units.flatMap(unit => unit.entries.filter(entry => favoriteIds.has(entry.id)).map(entry => row(entry,unit.number,'favorite-')));
   const section = element('section','list');
   const title = element('div','section-title');
   title.append(element('h2',null,'收藏夹'),element('span','meta',rows.length + ' 条'));
@@ -229,7 +237,7 @@ async function pronounce(button, entry, unit) {
   }
 }
 
-function row(entry, unit) {
+function row(entry, unit, prefix = '') {
   const item = element('div','row');
   const number = element('span','number',String(entry.n));
   const copy = element('div');
@@ -239,7 +247,7 @@ function row(entry, unit) {
   if (hidden) {
     const reveal = element('button','zh reveal',entry.zh);
     reveal.type = 'button';
-    english.id = 'answer-' + entry.id;
+    english.id = prefix + 'answer-' + entry.id;
     reveal.setAttribute('aria-controls',english.id);
     reveal.setAttribute('aria-expanded','false');
     reveal.addEventListener('click', () => {
@@ -306,5 +314,5 @@ mode.addEventListener('click', () => {
 });
 render();
 </script>
-<script src="flashcards.js?v=favorites"></script>
+<script src="flashcards.js?v=batches"></script>
 </html>
