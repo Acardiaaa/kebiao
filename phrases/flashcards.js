@@ -7,13 +7,16 @@
   const listTab = document.querySelector('#list-tab');
   const cardTab = document.querySelector('#card-tab');
   const favoritesTab = document.querySelector('#favorites-tab');
-  const movement = controls.querySelector('#review-move');
   const previous = controls.querySelector('#review-prev');
   const forward = controls.querySelector('#review-forward');
   const favorite = controls.querySelector('#review-favorite');
   let cursor = null;
   let answerReview = null;
-  const advanceTip = controls.querySelector('#review-advance-tip');
+  const ratings = controls.querySelector('.review-ratings');
+  const answerNav = controls.querySelector('.review-answer-nav');
+  const answerPrevious = controls.querySelector('#review-answer-prev');
+  const answerNext = controls.querySelector('#review-answer-next');
+  const last = controls.querySelector('#review-last');
   const scope = controls.querySelector('#review-unit');
   const order = controls.querySelector('#review-order');
   const size = controls.querySelector('#review-size');
@@ -134,7 +137,6 @@
     const index = cursor ?? current.history.length;
     const lookingBack = index < current.history.length;
     const item = viewed(current);
-    movement.hidden = available === 0;
     previous.disabled = index === 0;
     forward.disabled = !answerReview && index >= available - (current.queue.length ? 1 : 0);
     const remaining = current.queue.length;
@@ -161,10 +163,10 @@
     end.textContent = counts.mastered === total
       ? (hasOther ? '这组词组都已掌握，可以换下一组。' : '所选范围的词组都已掌握。')
       : '下一轮：会了的练拼写，不会的多练一次。';
-    advanceTip.hidden = !answerReview;
-    advanceTip.textContent = answerReview?.alreadyRated
-      ? '本轮已记录，再点一次进入下一词。'
-      : '再点一次标记或「下一个」继续。';
+    last.hidden = Boolean(item) || current.history.length === 0;
+    ratings.hidden = Boolean(answerReview);
+    answerNav.hidden = !answerReview;
+    answerPrevious.disabled = previous.disabled;
     if (item) {
       const rating = phraseRatingLabels[data.ratings[item.id]] ?? '未标记';
       const attempts = data.againCounts[item.id] ?? 0;
@@ -199,7 +201,6 @@
     const index = position - current.history.length;
     if (index < 0) {
       answerReview = {
-        alreadyRated: true,
         nextCursor: position + 1 < current.history.length ? position + 1 : null
       };
     } else {
@@ -213,15 +214,16 @@
       if (rating !== 'again') current.queue = current.queue.filter(id => id !== item.id);
       const nextIndex = current.queue.indexOf(following);
       answerReview = {
-        alreadyRated: false,
         nextCursor: nextIndex > 0 ? current.history.length + nextIndex : null
       };
       cursor = current.history.length - 1;
     }
     paint(true);
+    answerNext.focus({ preventScroll: true });
   }
 
   function move(delta) {
+    if ((delta < 0 ? previous : forward).disabled) return;
     if (delta > 0 && answerReview) {
       advanceFromAnswer();
       return;
@@ -252,6 +254,25 @@
   window.addEventListener('hashchange', showView);
   previous.addEventListener('click', () => move(-1));
   forward.addEventListener('click', () => move(1));
+  answerPrevious.addEventListener('click', () => move(-1));
+  answerNext.addEventListener('click', () => move(1));
+  last.addEventListener('click', () => move(-1));
+
+  let swipeStart = null;
+  card.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.pointerType === 'mouse' || event.target.closest('button,input,select,a')) return;
+    swipeStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  });
+  card.addEventListener('pointercancel', () => { swipeStart = null; });
+  card.addEventListener('pointerup', event => {
+    const start = swipeStart;
+    swipeStart = null;
+    if (!start || start.id !== event.pointerId) return;
+    const horizontal = event.clientX - start.x;
+    const vertical = event.clientY - start.y;
+    if (Math.abs(horizontal) < 40 || Math.abs(horizontal) < 1.4 * Math.abs(vertical)) return;
+    move(horizontal < 0 ? 1 : -1);
+  });
   favorite.addEventListener('click', () => {
     const item = viewed(round());
     if (item) toggleFavorite(item);

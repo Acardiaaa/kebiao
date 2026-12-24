@@ -34,7 +34,13 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
 #flashcards select{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;padding:5px}
 #review-counts,#review-position{margin:10px 0 4px}
 #review-meter{width:100%;accent-color:var(--accent)}
-#review-card{margin:12px 0;text-align:center;padding:16px}
+#review-card{margin:12px 0;text-align:center;padding:16px 46px;position:relative;touch-action:pan-y}
+.review-arrow{position:absolute;top:50%;transform:translateY(-50%);width:44px;font-size:22px;padding:0}
+#review-prev{left:0}
+#review-forward{right:0}
+.review-answer-nav{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:15px}
+.review-arrow:disabled,.review-answer-nav button:disabled{opacity:.45;cursor:default}
+@media(max-width:380px){#review-card{padding-inline:40px}.review-arrow{width:38px}}
 #review-label{margin:0}
 #review-prompt{font-size:clamp(21px,5vw,30px);margin:18px 0;overflow-wrap:anywhere}
 #review-answer{font-size:21px;font-weight:600;margin:16px 0;overflow-wrap:anywhere}
@@ -47,9 +53,7 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
 .row{grid-template-columns:2ch minmax(0,1fr) 44px 44px;column-gap:8px}
 .favorite{min-width:44px}
 .favorite[aria-pressed=true]{background:#2563a8;color:white}
-#review-move{display:flex;justify-content:space-between;gap:8px;margin:10px 0}
-#review-move button:disabled{opacity:.5;cursor:default}
-#favorites[hidden],#review-move[hidden]{display:none}
+#favorites[hidden]{display:none}
 
 #review-spelling{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;text-align:left;margin:0 auto 16px;max-width:520px}
 #review-spelling label,#review-spelling-result{grid-column:1/-1;margin:0}
@@ -82,11 +86,9 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
   <p class="caption" id="review-counts"></p>
   <p class="caption" id="review-position"></p>
   <progress id="review-meter" value="0" aria-label="本轮进度"></progress>
-  <div id="review-move" role="group" aria-label="翻看词组">
-    <button type="button" class="mode" id="review-prev">‹ 上一个</button>
-    <button type="button" class="mode" id="review-forward">下一个 ›</button>
-  </div>
   <div class="list" id="review-card">
+    <button type="button" class="mode review-arrow" id="review-prev" aria-label="向前翻一张">&lt;</button>
+    <div class="review-card-body">
     <p class="caption" id="review-label"></p>
     <h2 id="review-prompt" aria-live="polite"></h2>
     <form id="review-spelling" hidden>
@@ -99,14 +101,20 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
     <button type="button" class="mode" id="review-audio" aria-pressed="false" aria-label="听读音" data-play-label="听读音">听读音</button>
     <button type="button" class="mode favorite" id="review-favorite" aria-pressed="false">☆ 收藏</button>
     <p lang="en" id="review-answer" hidden></p>
-    <p class="caption" id="review-advance-tip" role="status" hidden></p>
     <div class="review-ratings" role="group" aria-label="掌握程度">
       <button class="mode" type="button" data-rating="again">不会</button>
       <button class="mode" type="button" data-rating="known">会了</button>
       <button class="mode" type="button" data-rating="mastered">已掌握</button>
     </div>
+    <div class="review-answer-nav" role="group" aria-label="继续翻看" hidden>
+      <button type="button" class="mode" id="review-answer-prev">上一个词</button>
+      <button type="button" class="mode" id="review-answer-next">下一个词</button>
+    </div>
+    </div>
+    <button type="button" class="mode review-arrow" id="review-forward" aria-label="向后翻一张">&gt;</button>
   </div>
   <p id="review-end" tabindex="-1" hidden></p>
+  <button type="button" class="mode" id="review-last" hidden>回看最后一词</button>
   <button type="button" class="mode" id="review-next" hidden>开始下一轮</button>
 </section>
 <section id="phrase-list">
@@ -341,5 +349,5 @@ mode.addEventListener('click', () => {
 });
 render();
 </script>
-<script src="flashcards.js?v=reveal-audio"></script>
+<script src="flashcards.js?v=swipe"></script>
 </html>
