@@ -50,6 +50,12 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
 #review-move{display:flex;justify-content:space-between;gap:8px;margin:10px 0}
 #review-move button:disabled{opacity:.5;cursor:default}
 #favorites[hidden],#review-move[hidden]{display:none}
+
+#review-spelling{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;text-align:left;margin:0 auto 16px;max-width:520px}
+#review-spelling label,#review-spelling-result{grid-column:1/-1;margin:0}
+#review-spelling input{width:100%}
+#review-spelling-result{font-weight:600;color:var(--accent)}
+.phrase-rating{display:block;margin-top:2px;color:var(--accent);font-size:12px}
 </style>
 <main>
 <a href="../">‹ 返回课表</a>
@@ -83,6 +89,12 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
   <div class="list" id="review-card">
     <p class="caption" id="review-label"></p>
     <h2 id="review-prompt" aria-live="polite"></h2>
+    <form id="review-spelling" hidden>
+      <label for="review-spelling-input">拼写英文词组</label>
+      <input id="review-spelling-input" lang="en" type="text" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+      <button type="submit" class="mode">检查拼写</button>
+      <p id="review-spelling-result" role="status"></p>
+    </form>
     <button type="button" class="mode" id="review-flip" aria-expanded="false" aria-controls="review-answer">查看英文</button>
     <button type="button" class="mode" id="review-audio" aria-pressed="false" aria-label="听读音" data-play-label="听读音">听读音</button>
     <button type="button" class="mode favorite" id="review-favorite" aria-pressed="false">☆ 收藏</button>
@@ -115,6 +127,16 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
 const units = JSON.parse(document.querySelector('#phrase-data').textContent);
 const nav = document.querySelector('#phrase-list nav');
 const favoriteKey = 'aemp-phrase-favorites-v1';
+const phraseRatingLabels = { again: '不会', known: '会了', mastered: '已掌握' };
+let phraseRatings = {};
+let phraseAgainCounts = {};
+function updatePhraseRating(label) {
+  const id = label.dataset.ratingId;
+  const rating = phraseRatingLabels[phraseRatings[id]];
+  const count = phraseAgainCounts[id] ?? 0;
+  label.textContent = [rating, count ? '不会 ' + count + ' 次' : ''].filter(Boolean).join(' · ');
+  label.hidden = !label.textContent;
+}
 const favoriteIds = new Set();
 const favoritesPanel = document.querySelector('#favorites');
 try {
@@ -265,6 +287,10 @@ function row(entry, unit, prefix = '') {
   play.setAttribute('aria-pressed','false');
   play.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6m2.5-8.5a7.8 7.8 0 0 1 0 11"/></svg>';
   play.addEventListener('click', () => pronounce(play,entry,unit));
+  const rating = element('small','phrase-rating');
+  rating.dataset.ratingId = entry.id;
+  updatePhraseRating(rating);
+  copy.append(rating);
   const favorite = element('button','mode favorite');
   favorite.type = 'button';
   updateFavorite(favorite,entry,true);
@@ -314,5 +340,5 @@ mode.addEventListener('click', () => {
 });
 render();
 </script>
-<script src="flashcards.js?v=batches"></script>
+<script src="flashcards.js?v=spelling"></script>
 </html>

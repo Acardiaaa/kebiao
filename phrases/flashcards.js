@@ -27,13 +27,19 @@
   const listen = controls.querySelector('#review-audio');
   const end = controls.querySelector('#review-end');
   const next = controls.querySelector('#review-next');
-  const ratingLabels = { again: '不会', known: '会了', mastered: '已掌握' };
+  const spelling = controls.querySelector('#review-spelling');
+  const spellingInput = controls.querySelector('#review-spelling-input');
+  const spellingResult = controls.querySelector('#review-spelling-result');
   const blank = () => ({ unit: '0', order: 'sequence', ratings: {}, rounds: {} });
   let data = blank();
   try {
     const saved = JSON.parse(localStorage.getItem(key));
     if (saved && saved.ratings && saved.rounds && /^[0-8]$/.test(saved.unit)) data = saved;
   } catch {}
+  phraseRatings = data.ratings;
+  data.againCounts ??= {};
+  phraseAgainCounts = data.againCounts;
+  document.querySelectorAll('[data-rating-id]').forEach(updatePhraseRating);
   data.size = sizes.has(data.size) ? data.size : '10';
   size.value = data.size;
   scope.value = data.unit;
@@ -54,16 +60,6 @@
       [result[i], result[j]] = [result[j], result[i]];
     }
     return result;
-  }
-
-  function arrange(first, extra) {
-    if (order.value === 'sequence') return [...first, ...extra];
-    const primary = shuffled(first);
-    const repeat = shuffled(extra);
-    if (repeat.length > 1 && repeat[0] === primary.at(-1)) {
-      [repeat[0], repeat[1]] = [repeat[1], repeat[0]];
-    }
-    return [...primary, ...repeat];
   }
 
   function makeBatch(prior, preferred = []) {
@@ -90,15 +86,20 @@
 
   function startRound(number, batch) {
     const candidates = batch.ids.filter(id => data.ratings[id] !== 'mastered');
-    const due = candidates.filter(id => data.ratings[id] !== 'known' || number % 2 === 1);
-    if (!due.length && candidates.length) return startRound(number + 1,batch);
-    const extra = due.filter(id => data.ratings[id] === 'again');
-    return { batch, number, done: 0, history: [], queue: arrange(due,extra) };
+    const extra = candidates.filter(id => data.ratings[id] === 'again');
+    return {
+      batch, number, done: 0, history: [], queue: [...candidates,...extra],
+      spelling: candidates.filter(id => data.ratings[id] === 'known')
+    };
   }
 
   function round() {
     const current = data.rounds[scope.value];
     if (current?.batch?.size === data.size && Array.isArray(current.queue) && Number.isInteger(current.number)) {
+      if (!Array.isArray(current.spelling)) {
+        current.batch.ids = [...new Set([...current.history,...current.queue,...current.batch.ids])];
+        current.spelling = current.queue.filter(id => data.ratings[id] === 'known');
+      }
       return current;
     }
     const preferred = Array.isArray(current?.queue) ? current.queue : [];
@@ -152,14 +153,18 @@
     end.hidden = Boolean(item);
     end.textContent = counts.mastered === total
       ? (hasOther ? '这组词组都已掌握，可以换下一组。' : '所选范围的词组都已掌握。')
-      : '下一轮会优先复习本组不会的词组。';
+      : '下一轮：会了的练拼写，不会的多练一次。';
     if (item) {
-      const rating = ratingLabels[data.ratings[item.id]] ?? '未标记';
-      controls.querySelector('#review-label').textContent = 'Unit ' + item.unit + ' · 第 ' + item.n + ' 条 · ' + rating;
+      const rating = phraseRatingLabels[data.ratings[item.id]] ?? '未标记';
+      const attempts = data.againCounts[item.id] ?? 0;
+      controls.querySelector('#review-label').textContent = 'Unit ' + item.unit + ' · 第 ' + item.n + ' 条 · ' + rating + ' · 不会 ' + attempts + ' 次';
       prompt.textContent = item.zh;
       english.textContent = item.en;
       updateFavorite(favorite,item,false);
       reveal(false);
+      spelling.hidden = !current.spelling.includes(item.id) || lookingBack || data.ratings[item.id] !== 'known';
+      spellingInput.value = '';
+      spellingResult.textContent = '';
       Promise.resolve(loadPack(item.unit)).catch(() => {});
     }
     save();
@@ -171,6 +176,8 @@
     if (!item) return;
     const index = (cursor ?? current.history.length) - current.history.length;
     data.ratings[item.id] = rating;
+    if (rating === 'again') data.againCounts[item.id] = (data.againCounts[item.id] ?? 0) + 1;
+    document.querySelectorAll('[data-rating-id]').forEach(updatePhraseRating);
     if (index >= 0) {
       const following = current.queue[index + 1];
       current.queue.splice(index,1);
@@ -233,16 +240,40 @@
     data.order = order.value;
     cursor = null;
     const current = round();
-    const distinct = [...new Set(current.queue)];
-    const repeated = current.queue.filter((id,index) => current.queue.indexOf(id) !== index);
-    if (order.value === 'sequence') {
-      const sortOrder = items.map(item => item.id);
-      const bySource = (a,b) => sortOrder.indexOf(a) - sortOrder.indexOf(b);
-      distinct.sort(bySource);
-      repeated.sort(bySource);
+    if (order.value === 'random' && current.batch.number === 1 && current.number === 1 && current.done === 0) {
+      data.rounds[scope.value] = startRound(1,makeBatch(null));
+    } else {
+      const ranks = new Map(items.map((item,index) => [item.id,index]));
+      const ids = order.value === 'random'
+        ? shuffled(current.batch.ids)
+        : [...current.batch.ids].sort((a,b) => ranks.get(a) - ranks.get(b));
+      const counts = new Map();
+      for (const id of current.queue) counts.set(id,(counts.get(id) ?? 0) + 1);
+      current.batch.ids = ids;
+      current.queue = [
+        ...ids.filter(id => counts.get(id) > 0),
+        ...ids.filter(id => counts.get(id) > 1)
+      ];
     }
-    current.queue = arrange(distinct,repeated);
     paint();
+  });
+  function normalizeSpelling(value) {
+    return value.normalize('NFKC').toLowerCase()
+      .replace(/[‘’]/g,"'").replace(/[‐‑–—]/g,'-').replace(/\s+/g,' ').trim();
+  }
+
+  spelling.addEventListener('submit', event => {
+    event.preventDefault();
+    const item = viewed(round());
+    if (!item || spelling.hidden) return;
+    const answer = normalizeSpelling(spellingInput.value);
+    if (!answer) {
+      spellingResult.textContent = '先输入英文词组。';
+      return;
+    }
+    const matches = item.en.split(/\s+\/\s+/).some(variant => normalizeSpelling(variant) === answer);
+    spellingResult.textContent = matches ? '拼写正确。' : '拼写有出入，可以再试一次或查看英文。';
+    if (matches) reveal(true);
   });
   toggle.addEventListener('click', () => reveal(english.hidden));
   listen.addEventListener('click', () => {
