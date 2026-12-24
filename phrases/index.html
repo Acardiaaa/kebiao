@@ -60,6 +60,9 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
 #review-spelling input{width:100%}
 #review-spelling-result{font-weight:600;color:var(--accent)}
 .phrase-rating{display:block;margin-top:2px;color:var(--accent);font-size:12px}
+.review-position-bar{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#review-undo{flex:none}
+#review-undo:disabled{opacity:.45;cursor:default}
 </style>
 <main>
 <a href="../">‹ 返回课表</a>
@@ -84,7 +87,10 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
     <button type="button" class="mode" id="review-new-batch">换下一组</button>
   </div>
   <p class="caption" id="review-counts"></p>
-  <p class="caption" id="review-position"></p>
+  <div class="review-position-bar">
+    <p class="caption" id="review-position"></p>
+    <button type="button" class="mode" id="review-undo" disabled>撤销</button>
+  </div>
   <progress id="review-meter" value="0" aria-label="本轮进度"></progress>
   <div class="list" id="review-card">
     <button type="button" class="mode review-arrow" id="review-prev" aria-label="向前翻一张">&lt;</button>
@@ -349,5 +355,5 @@ mode.addEventListener('click', () => {
 });
 render();
 </script>
-<script src="flashcards.js?v=skip-revealed"></script>
+<script src="flashcards.js?v=undo"></script>
 </html>

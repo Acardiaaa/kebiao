@@ -19,6 +19,7 @@
   const last = controls.querySelector('#review-last');
   const scope = controls.querySelector('#review-unit');
   const order = controls.querySelector('#review-order');
+  const undo = controls.querySelector('#review-undo');
   const size = controls.querySelector('#review-size');
   const newBatch = controls.querySelector('#review-new-batch');
   const sizes = new Set(['5','10','15','20','30','all']);
@@ -126,12 +127,24 @@
     return byId.get([...current.history,...current.queue][index]);
   }
 
+  function canUndo(current) {
+    const previous = data.undo;
+    return previous?.scope === scope.value &&
+      previous.round.batch.number === current.batch.number &&
+      previous.round.batch.size === current.batch.size;
+  }
+
+  function clearUndo() {
+    if (data.undo?.scope === scope.value) delete data.undo;
+  }
+
   function paint(showAnswer = false) {
     if (!showAnswer) answerReview = null;
     stop();
     status.textContent = '';
     const current = round();
     current.queue = current.queue.filter(id => byId.has(id) && data.ratings[id] !== 'mastered');
+    undo.disabled = !canUndo(current);
     const available = current.history.length + current.queue.length;
     if (cursor !== null && cursor >= available) cursor = null;
     const index = cursor ?? current.history.length;
@@ -205,6 +218,12 @@
       };
     } else {
       const following = current.queue[index + 1];
+      data.undo = {
+        scope: scope.value, cursor, id: item.id,
+        rating: data.ratings[item.id] ?? null,
+        count: data.againCounts[item.id] ?? null,
+        round: { ...current, queue: [...current.queue], history: [...current.history] }
+      };
       data.ratings[item.id] = rating;
       if (rating === 'again') data.againCounts[item.id] = (data.againCounts[item.id] ?? 0) + 1;
       document.querySelectorAll('[data-rating-id]').forEach(updatePhraseRating);
@@ -277,23 +296,42 @@
     if (Math.abs(horizontal) < 40 || Math.abs(horizontal) < 1.4 * Math.abs(vertical)) return;
     move(horizontal < 0 ? 1 : -1);
   });
+  undo.addEventListener('click', () => {
+    if (!canUndo(round())) return;
+    const previous = data.undo;
+    data.rounds[scope.value] = previous.round;
+    cursor = previous.cursor;
+    if (previous.rating === null) delete data.ratings[previous.id];
+    else data.ratings[previous.id] = previous.rating;
+    if (previous.count === null) delete data.againCounts[previous.id];
+    else data.againCounts[previous.id] = previous.count;
+    delete data.undo;
+    document.querySelectorAll('[data-rating-id]').forEach(updatePhraseRating);
+    paint();
+    toggle.focus({ preventScroll: true });
+    status.textContent = '已撤销评分。';
+  });
+
   favorite.addEventListener('click', () => {
     const item = viewed(round());
     if (item) toggleFavorite(item);
   });
   scope.addEventListener('change', () => { data.unit = scope.value; cursor = null; paint(); });
   size.addEventListener('change', () => {
+    clearUndo();
     data.size = size.value;
     cursor = null;
     paint();
   });
   newBatch.addEventListener('click', () => {
     if (newBatch.disabled) return;
+    clearUndo();
     cursor = null;
     data.rounds[scope.value] = startRound(1,makeBatch(round()));
     paint();
   });
   order.addEventListener('change', () => {
+    clearUndo();
     data.order = order.value;
     cursor = null;
     const current = round();
