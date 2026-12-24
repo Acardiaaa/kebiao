@@ -22,6 +22,9 @@
   const scope = controls.querySelector('#review-unit');
   const order = controls.querySelector('#review-order');
   const undo = controls.querySelector('#review-undo');
+  const trash = controls.querySelector('#review-trash');
+  const trashPanel = document.querySelector('#trash-list');
+  const masteredButton = controls.querySelector('[data-rating="mastered"]');
   const size = controls.querySelector('#review-size');
   const newBatch = controls.querySelector('#review-new-batch');
   const sizes = new Set(['5','10','15','20','30','all']);
@@ -29,6 +32,9 @@
   const position = controls.querySelector('#review-position');
   const meter = controls.querySelector('#review-meter');
   const card = controls.querySelector('#review-card');
+  const underneath = controls.querySelector('.review-under');
+  const underLabel = underneath.querySelector('.review-under-label');
+  const underPrompt = underneath.querySelector('.review-under-prompt');
   const prompt = controls.querySelector('#review-prompt');
   const toggle = controls.querySelector('#review-flip');
   const english = controls.querySelector('#review-answer');
@@ -58,7 +64,7 @@
   }
 
   function scopedItems() {
-    return items.filter(item => !Number(scope.value) || item.unit === Number(scope.value));
+    return items.filter(item => !discardedIds.has(item.id) && (!Number(scope.value) || item.unit === Number(scope.value)));
   }
 
   function shuffled(ids) {
@@ -87,23 +93,24 @@
     const ids = pool.slice(0,limit);
     ids.forEach(id => visited.add(id));
     return {
-      ids, visited: [...visited], size: data.size,
+      ids, visited: [...visited], passed: [], size: data.size,
       number: (prior?.batch.number ?? 0) + 1
     };
   }
 
   function startRound(number, batch) {
-    const candidates = batch.ids.filter(id => data.ratings[id] !== 'mastered');
+    const candidates = batch.ids.filter(id => !discardedIds.has(id) && !batch.passed.includes(id));
     const extra = candidates.filter(id => data.ratings[id] === 'again');
     return {
       batch, number, done: 0, history: [], queue: [...candidates,...extra],
-      spelling: candidates.filter(id => data.ratings[id] === 'known')
+      spelling: candidates.filter(id => ['known','mastered'].includes(data.ratings[id]))
     };
   }
 
   function round() {
     const current = data.rounds[scope.value];
     if (current?.batch?.size === data.size && Array.isArray(current.queue) && Number.isInteger(current.number)) {
+      if (!Array.isArray(current.batch.passed)) current.batch.passed = [];
       if (!Array.isArray(current.spelling)) {
         current.batch.ids = [...new Set([...current.history,...current.queue,...current.batch.ids])];
         current.spelling = current.queue.filter(id => data.ratings[id] === 'known');
@@ -140,13 +147,35 @@
     if (data.undo?.scope === scope.value) delete data.undo;
   }
 
+  function groupProgress(current) {
+    const activeIds = current.batch.ids.filter(id => !discardedIds.has(id));
+    const counts = { again: 0, known: 0, mastered: 0 };
+    for (const id of activeIds) {
+      const rating = data.ratings[id];
+      if (Object.hasOwn(counts, rating)) counts[rating]++;
+    }
+    const total = activeIds.length;
+    const remembered = counts.known + counts.mastered;
+    const verified = activeIds.filter(id => current.batch.passed.includes(id)).length;
+    const complete = remembered === total && verified === total;
+    const inGroup = new Set(activeIds);
+    const hasOther = scopedItems().some(({ id }) => !inGroup.has(id) && data.ratings[id] !== 'mastered');
+    counters.textContent = '已记住 ' + remembered + '/' + total +
+      ' · 拼写通过 ' + verified + '/' + total + ' · 不会 ' + counts.again + ' 条';
+    meter.max = Math.max(1,total);
+    meter.value = remembered;
+    newBatch.hidden = !complete || !hasOther || data.size === 'all';
+    return { complete, hasOther };
+  }
+
   function paint(showAnswer = false) {
     renderEpoch++;
     if (!showAnswer) answerReview = null;
     stop();
     status.textContent = '';
     const current = round();
-    current.queue = current.queue.filter(id => byId.has(id) && data.ratings[id] !== 'mastered');
+    current.queue = current.queue.filter(id => byId.has(id) && !discardedIds.has(id));
+    current.history = current.history.filter(id => !discardedIds.has(id));
     undo.disabled = !canUndo(current);
     const available = current.history.length + current.queue.length;
     if (cursor !== null && cursor >= available) cursor = null;
@@ -156,29 +185,17 @@
     previous.disabled = index === 0;
     forward.disabled = !answerReview && index >= available - (current.queue.length ? 1 : 0);
     const remaining = current.queue.length;
-    const counts = { again: 0, known: 0, mastered: 0 };
-    for (const id of current.batch.ids) {
-      const rating = data.ratings[id];
-      if (Object.hasOwn(counts, rating)) counts[rating]++;
-    }
-    const total = current.batch.ids.length;
-    const batchIds = new Set(current.batch.ids);
-    const hasOther = scopedItems().some(({ id }) => !batchIds.has(id) && data.ratings[id] !== 'mastered');
-    newBatch.disabled = data.size === 'all' || !hasOther;
-    const unseen = total - counts.again - counts.known - counts.mastered;
-    counters.textContent = '本组 ' + total + ' 条 · 未练 ' + unseen + ' · 不会 ' + counts.again + ' · 会了 ' + counts.known + ' · 已掌握 ' + counts.mastered;
+    const { complete, hasOther } = groupProgress(current);
     const older = current.done - current.history.length;
     position.textContent = '第 ' + current.batch.number + ' 组 · 第 ' + current.number + ' 轮 · ' + (item
       ? '第 ' + (older + index + 1) + ' / ' + (current.done + remaining) + ' 张' + (lookingBack ? ' · 已练过' : '')
       : '本轮结束');
-    meter.max = Math.max(1, current.done + remaining);
-    meter.value = current.done;
     card.hidden = !item;
-    next.hidden = Boolean(answerReview) || remaining > 0 || counts.mastered === total;
+    next.hidden = Boolean(answerReview) || remaining > 0 || complete;
     end.hidden = Boolean(item);
-    end.textContent = counts.mastered === total
-      ? (hasOther ? '这组词组都已掌握，可以换下一组。' : '所选范围的词组都已掌握。')
-      : '下一轮：会了的练拼写，不会的多练一次。';
+    end.textContent = complete
+      ? (hasOther ? '本组全部记住，拼写已通过。' : '所选词组已全部通过。')
+      : '继续练这一组，直到每条词组都记住并拼写正确。';
     last.hidden = Boolean(item) || current.history.length === 0;
     ratings.hidden = Boolean(answerReview);
     answerNav.hidden = !answerReview;
@@ -186,14 +203,15 @@
     if (item) {
       const rating = phraseRatingLabels[data.ratings[item.id]] ?? '未标记';
       const attempts = data.againCounts[item.id] ?? 0;
-      card.dataset.tone = data.ratings[item.id] ?? 'unseen';
-      card.style.setProperty('--depth', Math.min(attempts * 19,76) + '%');
+      setCardTone(card,item);
       controls.querySelector('#review-label').textContent = 'Unit ' + item.unit + ' · 第 ' + item.n + ' 条 · ' + rating + ' · 不会 ' + attempts + ' 次';
       prompt.textContent = item.zh;
       english.textContent = item.en;
       updateFavorite(favorite,item,false);
       reveal(showAnswer);
-      spelling.hidden = showAnswer || !current.spelling.includes(item.id) || lookingBack || data.ratings[item.id] !== 'known';
+      spelling.hidden = showAnswer || !current.spelling.includes(item.id) || lookingBack;
+      masteredButton.disabled = !current.batch.passed.includes(item.id);
+      masteredButton.title = masteredButton.disabled ? '通过拼写后可标记为已掌握' : '';
       spellingInput.value = '';
       spellingResult.textContent = '';
       Promise.resolve(loadPack(item.unit)).catch(() => {});
@@ -228,10 +246,16 @@
         scope: scope.value, cursor, id: item.id,
         rating: data.ratings[item.id] ?? null,
         count: data.againCounts[item.id] ?? null,
-        round: { ...current, queue: [...current.queue], history: [...current.history] }
+        round: {
+          ...current, queue: [...current.queue], history: [...current.history],
+          batch: { ...current.batch, passed: [...current.batch.passed] }
+        }
       };
       data.ratings[item.id] = rating;
-      if (rating === 'again') data.againCounts[item.id] = (data.againCounts[item.id] ?? 0) + 1;
+      if (rating === 'again') {
+        data.againCounts[item.id] = (data.againCounts[item.id] ?? 0) + 1;
+        current.batch.passed = current.batch.passed.filter(id => id !== item.id);
+      }
       document.querySelectorAll('[data-rating-id]').forEach(updatePhraseRating);
       current.queue.splice(index,1);
       current.history.push(item.id);
@@ -268,7 +292,9 @@
     const cards = location.hash === '#flashcards';
     document.querySelector('main').classList.toggle('card-only', cards);
     const favorites = location.hash === '#favorites';
-    list.hidden = cards || favorites;
+    const inTrash = location.hash === '#trash';
+    trashPanel.hidden = !inTrash;
+    list.hidden = cards || favorites || inTrash;
     controls.hidden = !cards;
     favoritesPanel.hidden = !favorites;
     listTab.setAttribute('aria-pressed', String(!list.hidden));
@@ -276,7 +302,49 @@
     favoritesTab.setAttribute('aria-pressed', String(favorites));
     if (cards) paint();
     if (favorites) renderFavorites();
+    if (inTrash) renderTrash();
   }
+
+  function renderTrash() {
+    const section = element('section','list');
+    const title = element('div','section-title');
+    title.append(element('h2',null,'垃圾桶'));
+    section.append(title);
+    const discarded = items.filter(item => discardedIds.has(item.id));
+    if (!discarded.length) section.append(element('p','empty','垃圾桶是空的。'));
+    for (const item of discarded) {
+      const row = element('div','trash-row');
+      const text = element('div');
+      const english = element('div','en',item.en);
+      english.lang = 'en';
+      text.append(english,element('div','zh',item.zh));
+      const restore = element('button','mode','恢复');
+      restore.type = 'button';
+      restore.setAttribute('aria-label','恢复 ' + item.zh);
+      restore.onclick = () => {
+        discardedIds.delete(item.id);
+        saveDiscarded();
+        render();
+        renderTrash();
+      };
+      row.append(text,restore);
+      section.append(row);
+    }
+    trashPanel.replaceChildren(section);
+  }
+
+  trash.addEventListener('click', () => {
+    if (flipping) return;
+    const item = viewed(round());
+    if (!item) return;
+    discardedIds.add(item.id);
+    saveDiscarded();
+    if (data.undo?.id === item.id) delete data.undo;
+    cursor = null;
+    render();
+    paint();
+    status.textContent = '已移入垃圾桶。';
+  });
 
   cardTab.addEventListener('click', () => { location.hash = 'flashcards'; });
   favoritesTab.addEventListener('click', () => { location.hash = 'favorites'; });
@@ -284,15 +352,39 @@
   window.addEventListener('hashchange', showView);
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
+  function setCardTone(surface,item) {
+    const count = data.againCounts[item.id] ?? 0;
+    surface.dataset.tone = data.ratings[item.id] ?? 'unseen';
+    surface.style.setProperty('--depth', Math.min(count * 16,64) + '%');
+  }
+
+  function nextFace(delta) {
+    const current = round();
+    const position = delta > 0 && answerReview
+      ? (answerReview.nextCursor ?? current.history.length)
+      : (cursor ?? current.history.length) + delta;
+    const item = byId.get([...current.history,...current.queue][position]);
+    underneath.hidden = !item;
+    if (item) {
+      setCardTone(underneath,item);
+      underLabel.textContent = 'Unit ' + item.unit + ' · 第 ' + item.n + ' 条';
+      underPrompt.textContent = item.zh;
+    }
+  }
+
   function cardPose(offset) {
-    return 'translateX(' + offset + 'px) rotate(' + Math.max(-15,Math.min(15,offset / 20)) + 'deg)';
+    const lift = -Math.min(40,Math.abs(offset) * .12);
+    const tilt = Math.max(-23,Math.min(23,offset / 12));
+    return 'translate(' + offset + 'px,' + lift + 'px) rotate(' + tilt + 'deg)';
   }
 
   function settleCard() {
     const start = card.style.transform;
     card.style.transform = '';
+    underneath.hidden = true;
     if (start && !reducedMotion.matches) {
-      card.animate([{transform:start},{transform:'none'}],{duration:155,easing:'ease-out'});
+      card.animate([{transform:start},{transform:'none'}],
+        {duration:210,easing:'cubic-bezier(.2,.85,.25,1.2)'});
     }
   }
 
@@ -303,28 +395,26 @@
     }
     if (reducedMotion.matches || card.hidden) {
       card.style.transform = '';
+      underneath.hidden = true;
       move(delta);
       return;
     }
     flipping = true;
+    nextFace(delta);
     const epoch = renderEpoch;
-    const distance = card.offsetWidth + 60;
+    const distance = window.innerWidth / 2 + card.offsetWidth / 2 + 80;
     const start = card.style.transform || 'none';
     card.style.transform = '';
+    const exit = card.animate(
+      [{transform:start},{transform:cardPose(-delta * distance)}],
+      {duration:240,easing:'cubic-bezier(.36,.04,.74,.59)',fill:'forwards'}
+    );
     try {
-      await card.animate(
-        [{transform:start,opacity:1},{transform:cardPose(-delta * distance),opacity:0}],
-        {duration:180,easing:'cubic-bezier(.34,.05,.8,.42)',fill:'forwards'}
-      ).finished.then(animation => animation.cancel());
-      if (renderEpoch !== epoch || controls.hidden) return;
-      move(delta);
-      if (!card.hidden) {
-        await card.animate(
-          [{transform:cardPose(delta * distance * .45),opacity:0},{transform:'none',opacity:1}],
-          {duration:175,easing:'ease-out'}
-        ).finished;
-      }
+      await exit.finished;
+      if (renderEpoch === epoch && !controls.hidden) move(delta);
     } finally {
+      exit.cancel();
+      underneath.hidden = true;
       flipping = false;
     }
   }
@@ -355,6 +445,12 @@
       card.classList.add('swipe-dragging');
     }
     const available = dx < 0 ? !forward.disabled : !previous.disabled;
+    const direction = available ? (dx < 0 ? 1 : -1) : 0;
+    if (direction !== swipeStart.direction) {
+      swipeStart.direction = direction;
+      if (direction) nextFace(direction);
+      else underneath.hidden = true;
+    }
     if (!reducedMotion.matches) card.style.transform = cardPose(available ? dx : dx * .22);
   });
   card.addEventListener('pointercancel', () => {
@@ -403,7 +499,7 @@
     paint();
   });
   newBatch.addEventListener('click', () => {
-    if (newBatch.disabled) return;
+    if (newBatch.hidden) return;
     clearUndo();
     cursor = null;
     data.rounds[scope.value] = startRound(1,makeBatch(round()));
@@ -447,7 +543,15 @@
     }
     const matches = item.en.split(/\s+\/\s+/).some(variant => normalizeSpelling(variant) === answer);
     spellingResult.textContent = matches ? '拼写正确。' : '拼写有出入，可以再试一次或查看英文。';
-    if (matches) reveal(true);
+    if (matches) {
+      const current = round();
+      if (!current.batch.passed.includes(item.id)) current.batch.passed.push(item.id);
+      masteredButton.disabled = false;
+      masteredButton.title = '';
+      groupProgress(current);
+      save();
+      reveal(true);
+    }
   });
   toggle.addEventListener('click', () => reveal(english.hidden));
   listen.addEventListener('click', () => {
