@@ -63,12 +63,54 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
 .review-position-bar{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #review-undo{flex:none}
 #review-undo:disabled{opacity:.45;cursor:default}
+
+.card-only .site-head{display:none}
+.card-only .review-tabs{margin:0 0 6px}
+.card-only .review-tabs button{flex:1}
+#flashcards .review-position-bar{position:relative;justify-content:flex-start}
+#review-position{flex:1;margin:0;font-weight:600}
+#review-settings summary{display:grid;align-content:center;text-align:center;list-style:none;cursor:pointer}
+#review-settings summary::-webkit-details-marker{display:none}
+#review-settings .controls{position:absolute;right:0;top:100%;z-index:4;width:min(340px,100%);box-shadow:0 8px 24px #10203630}
+#flashcards #review-counts{font-size:12px;margin:1px 0 3px}
+#review-meter{display:block;height:5px}
+.review-deck{overflow:clip}
+.review-deck:has(#review-card[hidden]){display:none}
+#review-card{
+  --tone:#fff;--deep:#fff;--card-border:#cfd8e5;--depth:0%;
+  display:flex;flex-direction:column;justify-content:center;
+  min-height:clamp(340px,calc(100svh - 195px),590px);
+  margin:10px 0 16px;padding:18px clamp(42px,9vw,64px);border-radius:22px;
+  background:var(--tone);background:color-mix(in srgb,var(--tone) calc(100% - var(--depth)),var(--deep));
+  border-color:var(--card-border);box-shadow:0 6px 15px #233c551c;
+}
+#review-card[data-tone="again"]{--tone:#fff0e4;--deep:#e39870;--card-border:#ce8865}
+#review-card[data-tone="known"]{--tone:#eaf3ff;--deep:#82afe0;--card-border:#789dc5}
+#review-card[data-tone="mastered"]{--tone:#e4f4ec;--deep:#79b398;--card-border:#6ba789}
+@media(prefers-color-scheme:dark){
+  #review-card{--tone:#1c2532;--deep:#1c2532;--card-border:#3b4b62}
+  #review-card[data-tone="again"]{--tone:#382821;--deep:#7e3c22;--card-border:#ad6d4f}
+  #review-card[data-tone="known"]{--tone:#1f3148;--deep:#315b91;--card-border:#537da8}
+  #review-card[data-tone="mastered"]{--tone:#1d362c;--deep:#346348;--card-border:#559074}
+}
+.review-card-body{flex:1;display:flex;flex-direction:column;min-width:0}
+#review-label{margin:0;color:var(--ink);font-size:13px}
+#review-prompt{margin:auto 0;font-size:clamp(25px,7vw,46px);line-height:1.21;padding-block:20px}
+#review-answer{font-size:clamp(20px,5.5vw,30px);line-height:1.25}
+.review-tools{display:flex;justify-content:center;gap:5px;flex-wrap:wrap}
+.review-tools .mode{padding-inline:7px}
+.review-arrow{background:var(--card)}
+#review-prev{left:3px}
+#review-forward{right:3px}
+.swipe-dragging{cursor:grabbing;user-select:none}
 </style>
 <main>
+<header class="site-head">
 <a href="../">‹ 返回课表</a>
 <nav class="library" aria-label="复习资料"><a href="./index.html" aria-current="page">完整词组</a><a href="./sentences.html">逐句背诵</a><a href="./text-a.html">课文对照</a><a href="./oral.html">口试视频</a></nav>
 <h1>医学英语词组</h1>
 <p class="caption">Units 1–8 · Task 2 / Expressions · 248 条</p>
+</header>
 
 <div class="review-tabs" role="group" aria-label="词组复习方式">
   <button class="mode" id="list-tab" type="button" aria-pressed="true">词组列表</button>
@@ -76,7 +118,12 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
   <button class="mode" id="favorites-tab" type="button" aria-pressed="false">收藏夹</button>
 </div>
 <section id="flashcards" hidden aria-label="卡片练习">
-  <div class="controls">
+  <div class="review-position-bar">
+    <p class="caption" id="review-position"></p>
+    <button type="button" class="mode" id="review-undo" disabled>撤销</button>
+    <details id="review-settings">
+      <summary class="mode">设置</summary>
+      <div class="controls">
     <label>单元 <select id="review-unit"><option value="0">全部单元</option><option value="1">Unit 1</option><option value="2">Unit 2</option><option value="3">Unit 3</option><option value="4">Unit 4</option><option value="5">Unit 5</option><option value="6">Unit 6</option><option value="7">Unit 7</option><option value="8">Unit 8</option></select></label>
     <label>顺序 <select id="review-order"><option value="sequence">按课本顺序</option><option value="random">随机</option></select></label>
     <label>每组词数 <select id="review-size">
@@ -84,14 +131,12 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
       <option value="15">15 条</option><option value="20">20 条</option>
       <option value="30">30 条</option><option value="all">全部</option>
     </select></label>
-    <button type="button" class="mode" id="review-new-batch">换下一组</button>
+      </div>
+    </details>
   </div>
   <p class="caption" id="review-counts"></p>
-  <div class="review-position-bar">
-    <p class="caption" id="review-position"></p>
-    <button type="button" class="mode" id="review-undo" disabled>撤销</button>
-  </div>
   <progress id="review-meter" value="0" aria-label="本轮进度"></progress>
+  <div class="review-deck">
   <div class="list" id="review-card">
     <button type="button" class="mode review-arrow" id="review-prev" aria-label="向前翻一张">&lt;</button>
     <div class="review-card-body">
@@ -103,9 +148,11 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
       <button type="submit" class="mode">检查拼写</button>
       <p id="review-spelling-result" role="status"></p>
     </form>
+    <div class="review-tools">
     <button type="button" class="mode" id="review-flip" aria-expanded="false" aria-controls="review-answer">查看英文</button>
     <button type="button" class="mode" id="review-audio" aria-pressed="false" aria-label="听读音" data-play-label="听读音">听读音</button>
     <button type="button" class="mode favorite" id="review-favorite" aria-pressed="false">☆ 收藏</button>
+    </div>
     <p lang="en" id="review-answer" hidden></p>
     <div class="review-ratings" role="group" aria-label="掌握程度">
       <button class="mode" type="button" data-rating="again">不会</button>
@@ -119,9 +166,11 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
     </div>
     <button type="button" class="mode review-arrow" id="review-forward" aria-label="向后翻一张">&gt;</button>
   </div>
+  </div>
   <p id="review-end" tabindex="-1" hidden></p>
   <button type="button" class="mode" id="review-last" hidden>回看最后一词</button>
   <button type="button" class="mode" id="review-next" hidden>开始下一轮</button>
+  <button type="button" class="mode" id="review-new-batch">换下一组</button>
 </section>
 <section id="phrase-list">
 <div class="controls">
@@ -355,5 +404,5 @@ mode.addEventListener('click', () => {
 });
 render();
 </script>
-<script src="flashcards.js?v=undo"></script>
+<script src="flashcards.js?v=deck"></script>
 </html>
