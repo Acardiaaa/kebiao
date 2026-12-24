@@ -112,6 +112,10 @@
     english.hidden = !show;
     toggle.setAttribute('aria-expanded', String(show));
     toggle.textContent = show ? '收起英文' : '查看英文';
+    if (show && active !== listen) {
+      const item = viewed(round());
+      if (item) pronounce(listen,item,item.unit);
+    }
   }
 
   function viewed(current) {
