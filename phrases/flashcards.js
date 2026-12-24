@@ -218,6 +218,10 @@
       };
       cursor = current.history.length - 1;
     }
+    if (rating === 'again' && !english.hidden) {
+      advanceFromAnswer();
+      return;
+    }
     paint(true);
     answerNext.focus({ preventScroll: true });
   }
