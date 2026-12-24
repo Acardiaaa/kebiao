@@ -12,6 +12,8 @@
   const forward = controls.querySelector('#review-forward');
   const favorite = controls.querySelector('#review-favorite');
   let cursor = null;
+  let answerReview = null;
+  const advanceTip = controls.querySelector('#review-advance-tip');
   const scope = controls.querySelector('#review-unit');
   const order = controls.querySelector('#review-order');
   const size = controls.querySelector('#review-size');
@@ -117,7 +119,8 @@
     return byId.get([...current.history,...current.queue][index]);
   }
 
-  function paint() {
+  function paint(showAnswer = false) {
+    if (!showAnswer) answerReview = null;
     stop();
     status.textContent = '';
     const current = round();
@@ -129,7 +132,7 @@
     const item = viewed(current);
     movement.hidden = available === 0;
     previous.disabled = index === 0;
-    forward.disabled = index >= available - (current.queue.length ? 1 : 0);
+    forward.disabled = !answerReview && index >= available - (current.queue.length ? 1 : 0);
     const remaining = current.queue.length;
     const counts = { again: 0, known: 0, mastered: 0 };
     for (const id of current.batch.ids) {
@@ -149,11 +152,15 @@
     meter.max = Math.max(1, current.done + remaining);
     meter.value = current.done;
     card.hidden = !item;
-    next.hidden = remaining > 0 || counts.mastered === total;
+    next.hidden = Boolean(answerReview) || remaining > 0 || counts.mastered === total;
     end.hidden = Boolean(item);
     end.textContent = counts.mastered === total
       ? (hasOther ? '这组词组都已掌握，可以换下一组。' : '所选范围的词组都已掌握。')
       : '下一轮：会了的练拼写，不会的多练一次。';
+    advanceTip.hidden = !answerReview;
+    advanceTip.textContent = answerReview?.alreadyRated
+      ? '本轮已记录，再点一次进入下一词。'
+      : '再点一次标记或「下一个」继续。';
     if (item) {
       const rating = phraseRatingLabels[data.ratings[item.id]] ?? '未标记';
       const attempts = data.againCounts[item.id] ?? 0;
@@ -161,8 +168,8 @@
       prompt.textContent = item.zh;
       english.textContent = item.en;
       updateFavorite(favorite,item,false);
-      reveal(false);
-      spelling.hidden = !current.spelling.includes(item.id) || lookingBack || data.ratings[item.id] !== 'known';
+      reveal(showAnswer);
+      spelling.hidden = showAnswer || !current.spelling.includes(item.id) || lookingBack || data.ratings[item.id] !== 'known';
       spellingInput.value = '';
       spellingResult.textContent = '';
       Promise.resolve(loadPack(item.unit)).catch(() => {});
@@ -170,30 +177,51 @@
     save();
   }
 
+  function advanceFromAnswer() {
+    cursor = answerReview.nextCursor;
+    paint();
+    (card.hidden ? (next.hidden ? end : next) : toggle).focus();
+  }
+
   function mark(rating) {
+    if (answerReview) {
+      advanceFromAnswer();
+      return;
+    }
     const current = round();
     const item = viewed(current);
     if (!item) return;
-    const index = (cursor ?? current.history.length) - current.history.length;
-    data.ratings[item.id] = rating;
-    if (rating === 'again') data.againCounts[item.id] = (data.againCounts[item.id] ?? 0) + 1;
-    document.querySelectorAll('[data-rating-id]').forEach(updatePhraseRating);
-    if (index >= 0) {
+    const position = cursor ?? current.history.length;
+    const index = position - current.history.length;
+    if (index < 0) {
+      answerReview = {
+        alreadyRated: true,
+        nextCursor: position + 1 < current.history.length ? position + 1 : null
+      };
+    } else {
       const following = current.queue[index + 1];
+      data.ratings[item.id] = rating;
+      if (rating === 'again') data.againCounts[item.id] = (data.againCounts[item.id] ?? 0) + 1;
+      document.querySelectorAll('[data-rating-id]').forEach(updatePhraseRating);
       current.queue.splice(index,1);
       current.history.push(item.id);
       current.done++;
       if (rating !== 'again') current.queue = current.queue.filter(id => id !== item.id);
       const nextIndex = current.queue.indexOf(following);
-      cursor = nextIndex > 0 ? current.history.length + nextIndex : null;
-    } else if (rating !== 'again') {
-      current.queue = current.queue.filter(id => id !== item.id);
+      answerReview = {
+        alreadyRated: false,
+        nextCursor: nextIndex > 0 ? current.history.length + nextIndex : null
+      };
+      cursor = current.history.length - 1;
     }
-    paint();
-    (card.hidden ? (next.hidden ? end : next) : toggle).focus();
+    paint(true);
   }
 
   function move(delta) {
+    if (delta > 0 && answerReview) {
+      advanceFromAnswer();
+      return;
+    }
     const current = round();
     cursor = (cursor ?? current.history.length) + delta;
     if (cursor === current.history.length + current.queue.length) cursor = null;

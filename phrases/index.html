@@ -99,6 +99,7 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
     <button type="button" class="mode" id="review-audio" aria-pressed="false" aria-label="听读音" data-play-label="听读音">听读音</button>
     <button type="button" class="mode favorite" id="review-favorite" aria-pressed="false">☆ 收藏</button>
     <p lang="en" id="review-answer" hidden></p>
+    <p class="caption" id="review-advance-tip" role="status" hidden></p>
     <div class="review-ratings" role="group" aria-label="掌握程度">
       <button class="mode" type="button" data-rating="again">不会</button>
       <button class="mode" type="button" data-rating="known">会了</button>
@@ -340,5 +341,5 @@ mode.addEventListener('click', () => {
 });
 render();
 </script>
-<script src="flashcards.js?v=spelling"></script>
+<script src="flashcards.js?v=reveal"></script>
 </html>
