@@ -174,7 +174,9 @@ body:has(.card-only){overflow-x:clip}
 .review-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}
 .review-tabs button{padding-inline:1px;font-size:clamp(11px,3.4vw,14px)}
 #review-spelling{width:100%}
-#review-spelling input{font-size:16px}
+#review-spelling input{font-size:16px;grid-column:1/-1}
+#review-spelling .spelling-actions{display:grid;grid-template-columns:1fr 2fr;gap:8px;grid-column:1/-1}
+#review-spelling [type=submit]{background:var(--accent);color:var(--card)}
 #review-spelling-result{font-size:15px}
 #review-spelling-result:not(:empty){margin:6px 0 12px}
 .correction{display:block;overflow-wrap:anywhere;line-height:1.6;font-size:20px;color:var(--ink);margin:6px 0}
@@ -308,7 +310,10 @@ body:has(.card-only){overflow-x:clip}
     <form id="review-spelling" hidden>
       <label for="review-spelling-input">拼写英文词组</label>
       <input maxlength="256" id="review-spelling-input" lang="en" type="text" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
-      <button type="submit" class="mode">检查拼写</button>
+      <div class="spelling-actions">
+        <button type="button" class="mode" id="review-forgot-spelling">忘记了</button>
+        <button type="submit" class="mode">检查拼写</button>
+      </div>
     </form>
     <div id="review-spelling-result" role="status"></div>
     <div class="review-tools">
@@ -648,5 +653,5 @@ mode.addEventListener('click', () => {
 });
 render();
 </script>
-<script src="flashcards.js?v=word-sound-v1"></script>
+<script src="flashcards.js?v=spell-forgot-v1"></script>
 </html>

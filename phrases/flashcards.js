@@ -632,6 +632,10 @@
       node.textContent = '拼写正确，已通过';
       return;
     }
+    if (result.forgot) {
+      node.textContent = node === spellingResult ? '已记入错题本，下一轮再拼' : '上次练习忘记了';
+      return;
+    }
     const line = element('span','correction');
     line.lang = 'en';
     for (const [kind,char] of compare(result.input,result.target).parts) {
@@ -661,6 +665,17 @@
       mistakes.append(row);
     }
   }
+
+  controls.querySelector('#review-forgot-spelling').addEventListener('click', () => {
+    const item = viewed(round());
+    if (!item || spelling.hidden || flipping) return;
+    mark('known', {
+      input: '',
+      target: normalizeSpelling(item.en.split(/\s+\/\s+/)[0]),
+      correct: false,
+      forgot: true
+    });
+  });
 
   spelling.addEventListener('submit', event => {
     event.preventDefault();
