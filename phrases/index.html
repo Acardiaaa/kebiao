@@ -193,6 +193,31 @@ body:has(.card-only){overflow-x:clip}
 #word-info p{margin:5px 0 14px;line-height:1.55}
 #word-info small{color:var(--accent);font-weight:600}
 #word-info .hint{padding:12px 14px;border-radius:12px;background:var(--soft);margin-bottom:0}
+
+#review-counts{display:block;width:100%;padding:3px 0 5px;background:transparent;border:none;text-align:left;font-variant-numeric:tabular-nums}
+.progress-head{display:flex;align-items:center;gap:6px;justify-content:space-between;color:var(--sub);margin-bottom:6px}
+.progress-head strong{color:var(--ink)}
+.progress-head b{color:var(--accent)}
+.blue::before,.green::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;background:#3880e7}
+.green::before{background:#19a36c}
+#review-meter{height:8px;display:flex;border-radius:6px;overflow:hidden;background:var(--line)}
+#review-meter i{background:#19a36c;transition:width .25s ease}
+#review-meter i+i{background:#3880e7}
+#review-detail{width:min(600px,96vw);max-height:83svh;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:18px;padding:15px}
+#review-detail[open]{display:flex;flex-direction:column}
+#review-detail::backdrop{background:#0a172a66}
+#review-detail header{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+#review-detail header button{width:40px;font-size:21px;min-height:36px}
+#progress-filters{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+#progress-filters button{font-size:clamp(11px,3.2vw,14px);min-height:40px;padding:2px}
+#progress-filters button[aria-pressed=true]{background:var(--accent);color:var(--card)}
+#progress-rows{margin-top:12px;overflow-y:auto;overscroll-behavior:contain}
+#progress-rows article{padding:12px;background:var(--card);border-radius:12px;margin-bottom:7px;overflow-wrap:anywhere}
+#progress-rows small{color:var(--sub)}
+#progress-rows .en{margin:4px 0}
+#review-next{width:100%;background:var(--accent);color:var(--card);margin-top:10px}
+#review-card[data-tone="passed"]{--tone:#f2faf6;--deep:#a1c9b3;--card-border:#89b39e}
+@media(prefers-color-scheme:dark){#review-card[data-tone="passed"]{--tone:#22342e;--deep:#3c624f;--card-border:#609378}}
 </style>
 <main>
 <header class="site-head">
@@ -217,7 +242,7 @@ body:has(.card-only){overflow-x:clip}
       <div class="controls">
     <label>单元 <select id="review-unit"><option value="0">全部单元</option><option value="1">Unit 1</option><option value="2">Unit 2</option><option value="3">Unit 3</option><option value="4">Unit 4</option><option value="5">Unit 5</option><option value="6">Unit 6</option><option value="7">Unit 7</option><option value="8">Unit 8</option></select></label>
     <label>顺序 <select id="review-order"><option value="sequence">按课本顺序</option><option value="random">随机</option></select></label>
-    <label>每组词数 <select id="review-size">
+    <label>每轮词数 <select id="review-size">
       <option value="5">5 条</option><option value="10" selected>10 条</option>
       <option value="15">15 条</option><option value="20">20 条</option>
       <option value="30">30 条</option><option value="all">全部</option>
@@ -226,8 +251,15 @@ body:has(.card-only){overflow-x:clip}
       </div>
     </details>
   </div>
-  <p class="caption" id="review-counts"></p>
-  <progress id="review-meter" value="0" aria-label="本组已记住的词数"></progress>
+  <button type="button" id="review-counts" aria-haspopup="dialog">
+    <span class="progress-head"><strong id="review-total"></strong><span class="blue" id="review-blue"></span><span class="green" id="review-green"></span><b>明细 ›</b></span>
+    <span id="review-meter"><i></i><i></i></span>
+  </button>
+  <dialog id="review-detail" aria-labelledby="progress-title">
+    <header><h2 id="progress-title">全词库进度</h2><button class="mode" type="button" aria-label="关闭进度明细">×</button></header>
+    <div id="progress-filters"></div>
+    <div id="progress-rows"></div>
+  </dialog>
   <div class="review-deck">
   <div class="outgoing-card" hidden aria-hidden="true" inert></div>
   <div class="list" id="review-card">
@@ -263,8 +295,8 @@ body:has(.card-only){overflow-x:clip}
   </div>
   <p id="review-end" tabindex="-1" hidden></p>
   <button type="button" class="mode" id="review-last" hidden>回看最后一词</button>
-  <button type="button" class="mode" id="review-next" hidden>继续练本组</button>
-  <button type="button" class="mode" id="review-new-batch">下一组</button>
+  <button type="button" class="mode" id="review-next" hidden>开始下一轮</button>
+
 </section>
 <section id="mistakes" hidden aria-label="拼写错题本"></section>
 <dialog id="word-info" aria-labelledby="word-title">
@@ -307,10 +339,17 @@ const nav = document.querySelector('#phrase-list nav');
 const favoriteKey = 'aemp-phrase-favorites-v1';
 const phraseRatingLabels = { again: '不会', known: '会了', mastered: '已掌握' };
 let phraseRatings = {};
+let phrasePassed = {};
+let phraseErrors = {};
+function progressLabel(id) {
+  if (phrasePassed[id]) return '拼写通过';
+  if (phraseRatings[id]==='known' && phraseErrors[id] && !phraseErrors[id].fixed) return '会了 · 拼写错误';
+  return phraseRatingLabels[phraseRatings[id]];
+}
 let phraseAgainCounts = {};
 function updatePhraseRating(label) {
   const id = label.dataset.ratingId;
-  const rating = phraseRatingLabels[phraseRatings[id]];
+  const rating = progressLabel(id);
   const count = phraseAgainCounts[id] ?? 0;
   label.textContent = [rating, count ? '不会 ' + count + ' 次' : ''].filter(Boolean).join(' · ');
   label.hidden = !label.textContent;
@@ -529,5 +568,5 @@ mode.addEventListener('click', () => {
 });
 render();
 </script>
-<script src="flashcards.js?v=spell-v1"></script>
+<script src="flashcards.js?v=progress-v1"></script>
 </html>

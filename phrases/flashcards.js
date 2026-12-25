@@ -26,7 +26,7 @@
   const trashPanel = document.querySelector('#trash-list');
   const masteredButton = controls.querySelector('[data-rating="mastered"]');
   const size = controls.querySelector('#review-size');
-  const newBatch = controls.querySelector('#review-new-batch');
+  const detail = controls.querySelector('#review-detail');
   const sizes = new Set(['5','10','15','20','30','all']);
   const counters = controls.querySelector('#review-counts');
   const position = controls.querySelector('#review-position');
@@ -56,6 +56,24 @@
   phraseRatings = data.ratings;
   data.againCounts ??= {};
   data.mistakes ??= {};
+  if (!data.passed) {
+    // Previous releases sometimes stored a correct spelling as a mastery rating.
+    data.passed = {};
+    const verified = new Set();
+    for (const r of Object.values(data.rounds)) {
+      for (const id of r.batch?.passed || []) verified.add(id);
+      for (const [id,a] of Object.entries(r.answers || {})) if (a.correct) verified.add(id);
+    }
+    for (const [id,e] of Object.entries(data.mistakes)) if (e.fixed) verified.add(id);
+    for (const id of verified) {
+      if (data.ratings[id] === 'again' || (data.mistakes[id] && !data.mistakes[id].fixed)) continue;
+      data.passed[id] = true;
+      delete data.ratings[id];
+    }
+    if (data.undo) data.undo.passed = Boolean(data.undo.round?.batch?.passed?.includes(data.undo.id));
+  }
+  phrasePassed = data.passed;
+  phraseErrors = data.mistakes;
   phraseAgainCounts = data.againCounts;
   document.querySelectorAll('[data-rating-id]').forEach(updatePhraseRating);
   data.size = sizes.has(data.size) ? data.size : '10';
@@ -80,49 +98,29 @@
     return result;
   }
 
-  function makeBatch(prior, preferred = []) {
-    const candidates = scopedItems().filter(item => data.ratings[item.id] !== 'mastered').map(item => item.id);
-    const visited = new Set(prior?.batch.visited ?? []);
-    let available = candidates.filter(id => !visited.has(id));
-    if (!available.length) {
-      visited.clear();
-      const previous = new Set(prior?.batch.ids ?? []);
-      const others = candidates.filter(id => !previous.has(id));
-      available = others.length ? others : candidates;
-    }
-    const ordered = order.value === 'random' ? shuffled(available) : available;
-    const allowed = new Set(available);
-    const pool = [...new Set([...preferred.filter(id => allowed.has(id)),...ordered])];
+  const done = id => Boolean(data.passed[id]) || data.ratings[id] === 'mastered';
+  const eligible = id => byId.has(id) && !discardedIds.has(id) && !done(id);
+  function startRound(number, preferred = []) {
+    const pool = scopedItems().map(item=>item.id).filter(eligible);
+    const available = new Set(pool);
+    const keep = preferred.filter(id=>available.has(id));
+    const other = order.value === 'random' ? shuffled(pool) : pool;
     const limit = data.size === 'all' ? pool.length : Number(data.size);
-    const ids = pool.slice(0,limit);
-    ids.forEach(id => visited.add(id));
+    const ids = [...new Set([...keep,...other])].slice(0,limit);
     return {
-      ids, visited: [...visited], passed: [], size: data.size,
-      number: (prior?.batch.number ?? 0) + 1
-    };
-  }
-
-  function startRound(number, batch) {
-    const candidates = batch.ids.filter(id => !discardedIds.has(id) && !batch.passed.includes(id));
-    const extra = candidates.filter(id => data.ratings[id] === 'again');
-    return {
-      batch, number, done: 0, history: [], queue: [...candidates,...extra],
-      spelling: candidates.filter(id => ['known','mastered'].includes(data.ratings[id]))
+      batch:{ids,number,size:data.size}, number, done:0, history:[], queue:[...ids],
+      spelling:ids.filter(id=>data.ratings[id]==='known')
     };
   }
 
   function round() {
     const current = data.rounds[scope.value];
     if (current?.batch?.size === data.size && Array.isArray(current.queue) && Number.isInteger(current.number)) {
-      if (!Array.isArray(current.batch.passed)) current.batch.passed = [];
-      if (!Array.isArray(current.spelling)) {
-        current.batch.ids = [...new Set([...current.history,...current.queue,...current.batch.ids])];
-        current.spelling = current.queue.filter(id => data.ratings[id] === 'known');
-      }
+      current.spelling ??= [];
+      current.batch.ids = [...new Set(current.batch.ids)];
       return current;
     }
-    const preferred = Array.isArray(current?.queue) ? current.queue : [];
-    return (data.rounds[scope.value] = startRound(1,makeBatch(null,preferred)));
+    return (data.rounds[scope.value] = startRound(1,current?.queue ?? []));
   }
 
   function reveal(show) {
@@ -151,26 +149,72 @@
     if (data.undo?.scope === scope.value) delete data.undo;
   }
 
-  function groupProgress(current) {
-    const activeIds = current.batch.ids.filter(id => !discardedIds.has(id));
-    const counts = { again: 0, known: 0, mastered: 0 };
-    for (const id of activeIds) {
-      const rating = data.ratings[id];
-      if (Object.hasOwn(counts, rating)) counts[rating]++;
-    }
-    const total = activeIds.length;
-    const remembered = counts.known + counts.mastered;
-    const verified = activeIds.filter(id => current.batch.passed.includes(id)).length;
-    const complete = remembered === total && verified === total;
-    const inGroup = new Set(activeIds);
-    const hasOther = scopedItems().some(({ id }) => !inGroup.has(id) && data.ratings[id] !== 'mastered');
-    counters.textContent = '已记住 ' + remembered + '/' + total +
-      ' · 拼写通过 ' + verified + '/' + total + ' · 不会 ' + counts.again + ' 条';
-    meter.max = Math.max(1,total);
-    meter.value = remembered;
-    newBatch.hidden = Boolean(answerReview) || !complete || !hasOther || data.size === 'all';
-    return { complete, hasOther };
+  function buckets() {
+    const all = items.filter(item=>!discardedIds.has(item.id));
+    const passed = all.filter(({id})=>data.passed[id]);
+    const mastered = all.filter(({id})=>!data.passed[id] && data.ratings[id]==='mastered');
+    const known = all.filter(({id})=>!done(id) && data.ratings[id]==='known');
+    const errors = all.filter(({id})=>data.mistakes[id] && !data.mistakes[id].fixed);
+    const again = all.filter(({id})=>!done(id) && data.ratings[id]==='again');
+    const fresh = all.filter(({id})=>!done(id) && !data.ratings[id]);
+    return {known,passed,mastered,errors,again,fresh,all};
   }
+
+  function groupProgress() {
+    const {all,known,passed,mastered} = buckets();
+    const green = passed.length + mastered.length;
+    const total = all.length;
+    const count = known.length + green;
+    controls.querySelector('#review-total').textContent = '全库 '+count+'/'+total;
+    controls.querySelector('#review-blue').textContent = '会了 '+known.length;
+    controls.querySelector('#review-green').textContent = '已完成 '+green;
+    meter.firstElementChild.style.width = (green*100/(total||1))+'%';
+    meter.lastElementChild.style.width = (known.length*100/(total||1))+'%';
+    counters.setAttribute('aria-label','全词库进度 '+count+'/'+total+'，会了 '+known.length+'，拼写通过 '+passed.length+'，已掌握 '+mastered.length+'，查看明细');
+  }
+
+  function showDetails() {
+    const groups = buckets();
+    const tabs = detail.querySelector('#progress-filters');
+    const rows = detail.querySelector('#progress-rows');
+    tabs.replaceChildren();
+    const names = {known:'会了',passed:'拼写通过',mastered:'已掌握',errors:'拼写错误',again:'不会',fresh:'未练习'};
+    let selected;
+    for (const [key,name] of Object.entries(names)) {
+      const button = element('button','mode',name+' '+groups[key].length);
+      button.type = 'button';
+      button.dataset.filter = key;
+      button.onclick = () => {
+        for (const tab of tabs.children) tab.setAttribute('aria-pressed',String(tab===button));
+        rows.replaceChildren();
+        if (key==='errors') rows.append(element('p','caption','未订正的错词也计入「会了」。历史记录见拼写错题本。'));
+        if (!groups[key].length) rows.append(element('p','caption','暂无词组'));
+        for (const item of groups[key]) {
+          const line = element('article');
+          const en = element('div','en');
+          wordButtons(en,item.en);
+          const n = data.againCounts[item.id] || 0;
+          line.append(element('small',null,'Unit '+item.unit+' · 第 '+item.n+' 条 · '+(progressLabel(item.id)||'未练习')+(n?' · 不会 '+n+' 次':'')));
+          if (key==='errors') {
+            const diff = element('div');
+            showCorrection(diff,data.mistakes[item.id]);
+            line.append(diff);
+          }
+          line.append(en,element('div','zh',item.zh));
+          rows.append(line);
+        }
+        rows.scrollTop = 0;
+      };
+      tabs.append(button);
+      if (!selected && groups[key].length) selected = button;
+    }
+    (selected||tabs.firstChild).click();
+    detail.showModal();
+  }
+  counters.onclick = showDetails;
+  detail.querySelector('header button').onclick = ()=>detail.close();
+  detail.onclick = event=>{if(event.target===detail)detail.close();};
+
 
   function paint(showAnswer = false) {
 
@@ -178,7 +222,8 @@
     stop();
     status.textContent = '';
     const current = round();
-    current.queue = current.queue.filter(id => byId.has(id) && !discardedIds.has(id));
+    current.queue = [...new Set(current.queue.filter(id=>eligible(id) && !current.history.includes(id)))];
+    current.spelling = [...new Set([...current.spelling,...current.queue.filter(id=>data.ratings[id]==='known')])];
     current.history = current.history.filter(id => !discardedIds.has(id));
     undo.disabled = !canUndo(current);
     const available = current.history.length + current.queue.length;
@@ -189,17 +234,17 @@
     previous.disabled = index === 0;
     forward.disabled = !answerReview && index >= available - (current.queue.length ? 1 : 0);
     const remaining = current.queue.length;
-    const { complete, hasOther } = groupProgress(current);
-    const older = current.done - current.history.length;
-    position.textContent = '第 ' + current.batch.number + ' 组 · 第 ' + current.number + ' 轮 · ' + (item
-      ? '第 ' + (older + index + 1) + ' / ' + (current.done + remaining) + ' 张' + (lookingBack ? ' · 已练过' : '')
+    groupProgress();
+    const pending = scopedItems().filter(item=>eligible(item.id)).length;
+    position.textContent = '第 ' + current.number + ' 轮 · ' + (item
+      ? '第 ' + (index + 1) + ' / ' + available + ' 张' + (lookingBack ? ' · 已练过' : '')
       : '本轮结束');
     card.hidden = !item;
-    next.hidden = Boolean(answerReview) || remaining > 0 || complete;
+    next.hidden = Boolean(item) || remaining > 0 || pending === 0;
+    const count = data.size === 'all' ? pending : Math.min(Number(data.size),pending);
+    next.textContent = '开始下一轮（' + count + ' 词）';
     end.hidden = Boolean(item);
-    end.textContent = complete
-      ? (hasOther ? '本组全部记住，拼写已通过。' : '所选词组已全部通过。')
-      : '继续练这一组，直到每条词组都记住并拼写正确。';
+    end.textContent = pending ? '本轮完成，下一轮优先复习待练词。' : '当前范围已全部完成。';
     last.hidden = Boolean(item) || current.history.length === 0;
     const spellMode = item && current.spelling.includes(item.id);
     const result = spellMode && lookingBack && current.answers?.[item.id];
@@ -207,7 +252,7 @@
     answerNav.hidden = !answerReview;
     answerUndo.disabled = undo.disabled || data.undo?.id !== item?.id;
     if (item) {
-      const rating = phraseRatingLabels[data.ratings[item.id]] ?? '未标记';
+      const rating = progressLabel(item.id) ?? '未标记';
       const attempts = data.againCounts[item.id] ?? 0;
       setCardTone(card,item);
       controls.querySelector('#review-label').textContent = 'Unit ' + item.unit + ' · 第 ' + item.n + ' 条 · ' + rating + ' · 不会 ' + attempts + ' 次';
@@ -217,8 +262,7 @@
       toggle.hidden = Boolean(spellMode);
       reveal(showAnswer || Boolean(spellMode && lookingBack));
       spelling.hidden = showAnswer || !current.spelling.includes(item.id) || lookingBack;
-      masteredButton.disabled = !current.batch.passed.includes(item.id);
-      masteredButton.title = masteredButton.disabled ? '通过拼写后可标记为已掌握' : '';
+      masteredButton.disabled = false;
       spellingInput.value = '';
       spellingResult.replaceChildren();
       if (result) showCorrection(spellingResult,result);
@@ -252,30 +296,32 @@
       const following = current.queue[index + 1];
       data.undo = {
         scope: scope.value, cursor, id: item.id,
+        passed: Boolean(data.passed[item.id]),
         rating: data.ratings[item.id] ?? null,
         mistake: data.mistakes[item.id] ?? null,
         count: data.againCounts[item.id] ?? null,
         round: {
           ...current, queue: [...current.queue], history: [...current.history],
-          batch: { ...current.batch, passed: [...current.batch.passed] }
+          batch: { ...current.batch }
         }
       };
       if (attempt) {
         const id = item.id;
         current.answers = {...current.answers,[id]:attempt};
         const old = data.mistakes[id];
-        current.batch.passed = current.batch.passed.filter(n => n !== id);
+
         if (attempt.correct) {
-          current.batch.passed.push(id);
+          data.passed[id] = true;
           if (old) data.mistakes[id] = {...old,fixed:true};
         } else {
           data.mistakes[id] = {...attempt,count:(old?.count ?? 0)+1,time:Date.now(),fixed:false};
         }
       }
-      data.ratings[item.id] = rating;
+      if (attempt?.correct) delete data.ratings[item.id];
+      else data.ratings[item.id] = rating;
       if (rating === 'again') {
         data.againCounts[item.id] = (data.againCounts[item.id] ?? 0) + 1;
-        current.batch.passed = current.batch.passed.filter(id => id !== item.id);
+
       }
       document.querySelectorAll('[data-rating-id]').forEach(updatePhraseRating);
       current.queue.splice(index,1);
@@ -379,7 +425,7 @@
 
   function setCardTone(surface,item) {
     const count = data.againCounts[item.id] ?? 0;
-    surface.dataset.tone = data.ratings[item.id] ?? 'unseen';
+    surface.dataset.tone = data.passed[item.id] ? 'passed' : data.ratings[item.id] ?? 'unseen';
     surface.style.setProperty('--depth', Math.min(count * 16,64) + '%');
   }
 
@@ -504,6 +550,8 @@
     const previous = data.undo;
     data.rounds[scope.value] = previous.round;
     cursor = previous.cursor;
+    if (previous.passed) data.passed[previous.id] = true;
+    else delete data.passed[previous.id];
     if ('mistake' in previous) {
       if (previous.mistake === null) delete data.mistakes[previous.id];
       else data.mistakes[previous.id] = previous.mistake;
@@ -530,32 +578,20 @@
     cursor = null;
     paint();
   });
-  newBatch.addEventListener('click', () => {
-    if (newBatch.hidden) return;
-    clearUndo();
-    cursor = null;
-    data.rounds[scope.value] = startRound(1,makeBatch(round()));
-    paint();
-  });
   order.addEventListener('change', () => {
     clearUndo();
     data.order = order.value;
     cursor = null;
     const current = round();
     if (order.value === 'random' && current.batch.number === 1 && current.number === 1 && current.done === 0) {
-      data.rounds[scope.value] = startRound(1,makeBatch(null));
+      data.rounds[scope.value] = startRound(1);
     } else {
       const ranks = new Map(items.map((item,index) => [item.id,index]));
       const ids = order.value === 'random'
         ? shuffled(current.batch.ids)
         : [...current.batch.ids].sort((a,b) => ranks.get(a) - ranks.get(b));
-      const counts = new Map();
-      for (const id of current.queue) counts.set(id,(counts.get(id) ?? 0) + 1);
       current.batch.ids = ids;
-      current.queue = [
-        ...ids.filter(id => counts.get(id) > 0),
-        ...ids.filter(id => counts.get(id) > 1)
-      ];
+      current.queue = ids.filter(id=>current.queue.includes(id));
     }
     paint();
   });
@@ -589,7 +625,7 @@
 
   function showCorrection(node,result) {
     if (result.correct) {
-      node.textContent = '拼写正确，已掌握';
+      node.textContent = '拼写正确，已通过';
       return;
     }
     const line = element('span','correction');
@@ -634,7 +670,7 @@
     const best = item.en.split(/\s+\/\s+/).map(v=>compare(input,normalizeSpelling(v)))
       .sort((a,b)=>a.distance-b.distance)[0];
     const correct = !best.distance;
-    mark(correct?'mastered':'known',{input,target:best.target,correct});
+    mark('known',{input,target:best.target,correct});
   });
 
   const info = document.querySelector('#word-info');
@@ -661,7 +697,8 @@
   next.addEventListener('click', () => {
     cursor = null;
     const current = round();
-    data.rounds[scope.value] = startRound(current.number + 1,current.batch);
+    clearUndo();
+    data.rounds[scope.value] = startRound(current.number + 1,current.batch.ids);
     paint();
     toggle.focus();
   });
