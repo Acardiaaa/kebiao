@@ -217,6 +217,11 @@ body:has(.card-only){overflow-x:clip}
 #progress-rows article{padding:12px;background:var(--card);border-radius:12px;margin-bottom:7px;overflow-wrap:anywhere}
 #progress-rows small{color:var(--sub)}
 #progress-rows .en{margin:4px 0}
+.spelling-history{margin:8px 0 10px;list-style:none;padding:0}
+.spelling-history li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.spelling-history .correction{margin:0}
+.spelling-history .error-count{white-space:nowrap;font-variant-numeric:tabular-nums}
+.spelling-legacy-note{display:block;margin-bottom:8px}
 #review-next{width:100%;background:var(--accent);color:var(--card);margin-top:10px}
 #review-card[data-tone="passed"]{--tone:#f2faf6;--deep:#a1c9b3;--card-border:#89b39e}
 @media(prefers-color-scheme:dark){#review-card[data-tone="passed"]{--tone:#22342e;--deep:#3c624f;--card-border:#609378}}
@@ -653,5 +658,5 @@ mode.addEventListener('click', () => {
 });
 render();
 </script>
-<script src="flashcards.js?v=spell-forgot-v1"></script>
+<script src="flashcards.js?v=spell-history-v1"></script>
 </html>

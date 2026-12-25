@@ -154,7 +154,11 @@
     const passed = all.filter(({id})=>data.passed[id]);
     const mastered = all.filter(({id})=>!data.passed[id] && data.ratings[id]==='mastered');
     const known = all.filter(({id})=>!done(id) && data.ratings[id]==='known');
-    const errors = all.filter(({id})=>data.mistakes[id] && !data.mistakes[id].fixed);
+    const errors = all.filter(({id})=>data.mistakes[id]).sort((a,b)=>{
+      const first = data.mistakes[a.id];
+      const second = data.mistakes[b.id];
+      return Number(first.fixed)-Number(second.fixed) || second.time-first.time;
+    });
     const again = all.filter(({id})=>!done(id) && data.ratings[id]==='again');
     const fresh = all.filter(({id})=>!done(id) && !data.ratings[id]);
     return {known,passed,mastered,errors,again,fresh,all};
@@ -187,7 +191,7 @@
       button.onclick = () => {
         for (const tab of tabs.children) tab.setAttribute('aria-pressed',String(tab===button));
         rows.replaceChildren();
-        if (key==='errors') rows.append(element('p','caption','未订正的错词也计入「会了」。历史记录见拼写错题本。'));
+        if (key==='errors') rows.append(element('p','caption','待订正和已订正的词都保留原来的拼写记录。'));
         if (!groups[key].length) rows.append(element('p','caption','暂无词组'));
         for (const item of groups[key]) {
           const line = element('article');
@@ -196,9 +200,9 @@
           const n = data.againCounts[item.id] || 0;
           line.append(element('small',null,'Unit '+item.unit+' · 第 '+item.n+' 条 · '+(progressLabel(item.id)||'未练习')+(n?' · 不会 '+n+' 次':'')));
           if (key==='errors') {
-            const diff = element('div');
-            showCorrection(diff,data.mistakes[item.id]);
-            line.append(diff);
+            const mistake = data.mistakes[item.id];
+            line.append(element('small','spelling-legacy-note',mistakeSummary(mistake)),
+              spellingHistory(mistake));
           }
           line.append(en,element('div','zh',item.zh));
           rows.append(line);
@@ -314,7 +318,7 @@
           data.passed[id] = true;
           if (old) data.mistakes[id] = {...old,fixed:true};
         } else {
-          data.mistakes[id] = {...attempt,count:(old?.count ?? 0)+1,time:Date.now(),fixed:false};
+          data.mistakes[id] = recordMistake(old,attempt);
         }
       }
       if (attempt?.correct) delete data.ratings[item.id];
@@ -647,6 +651,49 @@
     if (node===spellingResult) node.append(element('small',null,'已记入错题本，下一轮再拼'));
   }
 
+  function mistakeVariants(mistake) {
+    if (!mistake) return [];
+    // Old records only saved the most recent wrong answer.
+    return mistake.variants ?? [{...mistake,count:1}];
+  }
+
+  function recordMistake(previous,attempt) {
+    const time = Date.now();
+    const variants = mistakeVariants(previous);
+    const matching = variants.find(entry=>attempt.forgot ? entry.forgot :
+      !entry.forgot && entry.input===attempt.input && entry.target===attempt.target);
+    const latest = {...attempt,count:(matching?.count ?? 0)+1,time};
+    return {
+      ...attempt,count:(previous?.count ?? 0)+1,time,fixed:false,
+      variants:[latest,...variants.filter(entry=>entry!==matching)]
+    };
+  }
+
+  function mistakeSummary(mistake) {
+    return '共错 '+mistake.count+' 次 · '+(mistake.fixed ? '已订正' : '待订正');
+  }
+
+  function spellingHistory(mistake) {
+    const list = element('ul','spelling-history');
+    let listed = 0;
+    for (const variant of mistakeVariants(mistake)) {
+      const row = element('li');
+      const correction = element('div');
+      if (variant.forgot) correction.textContent = '忘记了';
+      else showCorrection(correction,variant);
+      row.append(correction,element('small','error-count',variant.count+' 次'));
+      list.append(row);
+      listed += variant.count;
+    }
+    if (listed < mistake.count) {
+      const row = element('li');
+      row.append(element('small',null,'旧版只保存最后一次错法'),
+        element('small','error-count',(mistake.count-listed)+' 次'));
+      list.append(row);
+    }
+    return list;
+  }
+
   function renderMistakes() {
     const errors = Object.entries(data.mistakes).filter(([id])=>byId.has(id) && !discardedIds.has(id))
       .sort(([,a],[,b])=>Number(a.fixed)-Number(b.fixed)||b.time-a.time);
@@ -656,12 +703,10 @@
     for (const [id,result] of errors) {
       const item = byId.get(id);
       const row = element('article','mistake');
-      const diff = element('div');
-      showCorrection(diff,result);
       const answer = element('div','en');
       wordButtons(answer,item.en);
-      row.append(element('small',null,'Unit '+item.unit+' · 第 '+item.n+' 条 · 错 '+result.count+' 次 · '+(result.fixed?'已订正':'待订正')),
-        element('h2',null,item.zh),diff,element('small',null,'正确拼写'),answer);
+      row.append(element('small',null,'Unit '+item.unit+' · 第 '+item.n+' 条 · '+mistakeSummary(result)),
+        element('h2',null,item.zh),spellingHistory(result),element('small',null,'正确拼写'),answer);
       mistakes.append(row);
     }
   }
