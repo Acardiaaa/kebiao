@@ -16,7 +16,7 @@
   let answerReview = null;
   const ratings = controls.querySelector('.review-ratings');
   const answerNav = controls.querySelector('.review-answer-nav');
-  const answerPrevious = controls.querySelector('#review-answer-prev');
+  const answerUndo = controls.querySelector('#review-answer-undo');
   const answerNext = controls.querySelector('#review-answer-next');
   const last = controls.querySelector('#review-last');
   const scope = controls.querySelector('#review-unit');
@@ -199,7 +199,7 @@
     last.hidden = Boolean(item) || current.history.length === 0;
     ratings.hidden = Boolean(answerReview);
     answerNav.hidden = !answerReview;
-    answerPrevious.disabled = previous.disabled;
+    answerUndo.disabled = undo.disabled || data.undo?.id !== item?.id;
     if (item) {
       const rating = phraseRatingLabels[data.ratings[item.id]] ?? '未标记';
       const attempts = data.againCounts[item.id] ?? 0;
@@ -421,7 +421,7 @@
 
   previous.addEventListener('click', () => turnCard(-1));
   forward.addEventListener('click', () => turnCard(1));
-  answerPrevious.addEventListener('click', () => turnCard(-1));
+  answerUndo.addEventListener('click', undoRating);
   answerNext.addEventListener('click', () => turnCard(1));
   last.addEventListener('click', () => move(-1));
 
@@ -471,7 +471,8 @@
     turnCard(dx < 0 ? 1 : -1);
   });
 
-  undo.addEventListener('click', () => {
+  undo.addEventListener('click', undoRating);
+  function undoRating() {
     if (!canUndo(round())) return;
     const previous = data.undo;
     data.rounds[scope.value] = previous.round;
@@ -485,7 +486,7 @@
     paint();
     toggle.focus({ preventScroll: true });
     status.textContent = '已撤销评分。';
-  });
+  }
 
   favorite.addEventListener('click', () => {
     const item = viewed(round());

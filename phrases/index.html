@@ -38,7 +38,7 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
 .review-arrow{position:absolute;top:50%;transform:translateY(-50%);width:44px;font-size:22px;padding:0}
 #review-prev{left:0}
 #review-forward{right:0}
-.review-answer-nav{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:15px}
+.review-answer-nav{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,3fr);gap:6px;margin-top:15px}
 .review-arrow:disabled,.review-answer-nav button:disabled{opacity:.45;cursor:default}
 @media(max-width:380px){#review-card{padding-inline:40px}.review-arrow{width:38px}}
 #review-label{margin:0}
@@ -162,6 +162,8 @@ body:has(.card-only){overflow-x:clip}
 .review-tools .mode{background:transparent;color:var(--sub);min-height:37px;padding-inline:6px}
 .review-tools .mode[aria-pressed=true]{background:var(--soft);color:var(--accent)}
 .review-ratings button,.review-answer-nav button{border:1px solid transparent;border-radius:11px;font-size:14px}
+#review-answer-undo{padding-inline:3px;background:var(--soft);color:var(--accent)}
+#review-answer-next{background:var(--accent);color:var(--card)}
 .review-ratings [data-rating="again"]{background:#87452e;color:#fff}
 .review-ratings [data-rating="known"]{background:#28588b;color:#fff}
 .review-ratings [data-rating="mastered"]{background:#326d58;color:#fff}
@@ -228,8 +230,8 @@ body:has(.card-only){overflow-x:clip}
       <button class="mode" type="button" data-rating="mastered">已掌握</button>
     </div>
     <div class="review-answer-nav" role="group" aria-label="继续翻看" hidden>
-      <button type="button" class="mode" id="review-answer-prev">上一个词</button>
-      <button type="button" class="mode" id="review-answer-next">下一个词</button>
+      <button type="button" class="mode" id="review-answer-undo">撤销</button>
+      <button type="button" class="mode" id="review-answer-next">下一词</button>
     </div>
     </div>
     <button type="button" class="mode review-arrow" id="review-forward" aria-label="向后翻一张">&gt;</button>
@@ -483,5 +485,5 @@ mode.addEventListener('click', () => {
 });
 render();
 </script>
-<script src="flashcards.js?v=deck-v2"></script>
+<script src="flashcards.js?v=deck-v3"></script>
 </html>
