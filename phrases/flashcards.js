@@ -11,7 +11,7 @@
   const forward = controls.querySelector('#review-forward');
   const favorite = controls.querySelector('#review-favorite');
   let cursor = null;
-  let renderEpoch = 0;
+
   let flipping = false;
   let answerReview = null;
   const ratings = controls.querySelector('.review-ratings');
@@ -32,9 +32,12 @@
   const position = controls.querySelector('#review-position');
   const meter = controls.querySelector('#review-meter');
   const card = controls.querySelector('#review-card');
-  const underneath = controls.querySelector('.review-under');
-  const underLabel = underneath.querySelector('.review-under-label');
-  const underPrompt = underneath.querySelector('.review-under-prompt');
+  const outgoing = controls.querySelector('.outgoing-card');
+  // Isolate the departing copy so its IDs never interfere with controls or forms.
+  const shadow = outgoing.attachShadow({mode:'closed'});
+  const frame = document.createElement('div');
+  frame.id = 'flashcards';
+  shadow.append(document.querySelector('style').cloneNode(true),frame);
   const prompt = controls.querySelector('#review-prompt');
   const toggle = controls.querySelector('#review-flip');
   const english = controls.querySelector('#review-answer');
@@ -169,7 +172,7 @@
   }
 
   function paint(showAnswer = false) {
-    renderEpoch++;
+
     if (!showAnswer) answerReview = null;
     stop();
     status.textContent = '';
@@ -222,13 +225,13 @@
   function advanceFromAnswer() {
     cursor = answerReview.nextCursor;
     paint();
-    (card.hidden ? (next.hidden ? end : next) : toggle).focus();
+    (card.hidden ? (next.hidden ? end : next) : toggle).focus({preventScroll:true});
   }
 
   function mark(rating) {
     if (flipping) return;
     if (answerReview) {
-      advanceFromAnswer();
+      turnCard(1);
       return;
     }
     const current = round();
@@ -268,7 +271,7 @@
       cursor = current.history.length - 1;
     }
     if (rating === 'again' && !english.hidden) {
-      advanceFromAnswer();
+      turnCard(1);
       return;
     }
     paint(true);
@@ -358,63 +361,66 @@
     surface.style.setProperty('--depth', Math.min(count * 16,64) + '%');
   }
 
-  function nextFace(delta) {
-    const current = round();
-    const position = delta > 0 && answerReview
-      ? (answerReview.nextCursor ?? current.history.length)
-      : (cursor ?? current.history.length) + delta;
-    const item = byId.get([...current.history,...current.queue][position]);
-    underneath.hidden = !item;
-    if (item) {
-      setCardTone(underneath,item);
-      underLabel.textContent = 'Unit ' + item.unit + ' · 第 ' + item.n + ' 条';
-      underPrompt.textContent = item.zh;
-    }
-  }
-
   function cardPose(offset) {
-    const lift = -Math.min(40,Math.abs(offset) * .12);
-    const tilt = Math.max(-23,Math.min(23,offset / 12));
-    return 'translate(' + offset + 'px,' + lift + 'px) rotate(' + tilt + 'deg)';
+    const lift = -Math.min(58, Math.abs(offset) * .15);
+    const tilt = Math.max(-21,Math.min(21,offset / 16));
+    return 'translate3d(' + offset + 'px,' + lift + 'px,0) rotate(' + tilt + 'deg)';
   }
 
   function settleCard() {
     const start = card.style.transform;
     card.style.transform = '';
-    underneath.hidden = true;
     if (start && !reducedMotion.matches) {
-      card.animate([{transform:start},{transform:'none'}],
-        {duration:210,easing:'cubic-bezier(.2,.85,.25,1.2)'});
+      card.animate([{transform:start},{transform:cardPose(0)}],
+        {duration:245,easing:'cubic-bezier(.2,.85,.25,1.16)'});
     }
   }
 
-  async function turnCard(delta) {
-    if (flipping || (delta < 0 ? previous : forward).disabled) {
+  async function turnCard(delta, dx = 0, speed = 0) {
+    if (flipping) return;
+    if ((delta < 0 ? previous : forward).disabled) {
       settleCard();
       return;
     }
+    const start = card.style.transform || cardPose(0);
+    card.style.transform = '';
     if (reducedMotion.matches || card.hidden) {
-      card.style.transform = '';
-      underneath.hidden = true;
       move(delta);
       return;
     }
+
+    const distance = (window.innerWidth + card.offsetWidth) / 2 + card.offsetHeight * .32 + 36;
+    const fraction = Math.min(1,Math.abs(dx) / distance);
+    const duration = Math.max(105, (dx ? 225 : 255) * (1 - fraction) / (1 + speed * .21));
+    const deck = card.parentElement;
+    const copy = card.cloneNode(true);
+    copy.style.height = card.offsetHeight + 'px';
+    frame.replaceChildren(copy);
+    deck.style.minHeight = card.offsetHeight + 'px';
+    deck.classList.add('is-dealing');
+    outgoing.hidden = false;
     flipping = true;
-    nextFace(delta);
-    const epoch = renderEpoch;
-    const distance = window.innerWidth / 2 + card.offsetWidth / 2 + 80;
-    const start = card.style.transform || 'none';
-    card.style.transform = '';
-    const exit = card.animate(
-      [{transform:start},{transform:cardPose(-delta * distance)}],
-      {duration:240,easing:'cubic-bezier(.36,.04,.74,.59)',fill:'forwards'}
-    );
     try {
-      await exit.finished;
-      if (renderEpoch === epoch && !controls.hidden) move(delta);
+      const exit = copy.animate([
+        {transform:start}, {transform:cardPose(-delta * distance)}
+      ], {duration,fill:'forwards',easing:dx ? 'cubic-bezier(.22,.17,.55,.88)' : 'cubic-bezier(.34,.02,.62,.86)'});
+      move(delta);
+      if (card.hidden) {
+        await exit.finished;
+      } else {
+        const from = delta * distance * (1 - fraction * .82);
+        const enter = card.animate([
+          {transform:cardPose(from),easing:'cubic-bezier(.18,.65,.26,1)',offset:0},
+          {transform:cardPose(-delta * 5),easing:'ease-in-out',offset:.79},
+          {transform:cardPose(0)}
+        ], {duration:dx ? 315 : 355,delay:dx ? 0 : 24,fill:'backwards'});
+        await Promise.all([exit.finished,enter.finished]);
+      }
     } finally {
-      exit.cancel();
-      underneath.hidden = true;
+      outgoing.hidden = true;
+      frame.replaceChildren();
+      deck.style.minHeight = '';
+      deck.classList.remove('is-dealing');
       flipping = false;
     }
   }
@@ -428,7 +434,7 @@
   let swipeStart = null;
   card.addEventListener('pointerdown', event => {
     if (flipping || !event.isPrimary || event.button !== 0 || event.target.closest('button,input,select,a')) return;
-    swipeStart = { id: event.pointerId, x: event.clientX, y: event.clientY, horizontal: false };
+    swipeStart = { id: event.pointerId, x: event.clientX, y: event.clientY, lastX:event.clientX, time:event.timeStamp, vx:0, horizontal: false };
   });
   card.addEventListener('pointermove', event => {
     if (!swipeStart || swipeStart.id !== event.pointerId) return;
@@ -445,12 +451,10 @@
       card.classList.add('swipe-dragging');
     }
     const available = dx < 0 ? !forward.disabled : !previous.disabled;
-    const direction = available ? (dx < 0 ? 1 : -1) : 0;
-    if (direction !== swipeStart.direction) {
-      swipeStart.direction = direction;
-      if (direction) nextFace(direction);
-      else underneath.hidden = true;
-    }
+    const dt = Math.max(1,event.timeStamp - swipeStart.time);
+    swipeStart.vx = .35 * swipeStart.vx + .65 * (event.clientX - swipeStart.lastX) / dt;
+    swipeStart.time = event.timeStamp;
+    swipeStart.lastX = event.clientX;
     if (!reducedMotion.matches) card.style.transform = cardPose(available ? dx : dx * .22);
   });
   card.addEventListener('pointercancel', () => {
@@ -464,11 +468,12 @@
     card.classList.remove('swipe-dragging');
     if (!start?.horizontal || start.id !== event.pointerId) return;
     const dx = event.clientX - start.x;
-    if (Math.abs(dx) < 48) {
+    const speed = event.timeStamp - start.time < 90 ? Math.max(0,Math.min(3,start.vx * Math.sign(dx))) : 0;
+    if (Math.abs(dx) < 48 && !(Math.abs(dx) >= 20 && speed > .45)) {
       settleCard();
       return;
     }
-    turnCard(dx < 0 ? 1 : -1);
+    turnCard(dx < 0 ? 1 : -1,dx,speed);
   });
 
   undo.addEventListener('click', undoRating);

@@ -75,7 +75,7 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
 #flashcards #review-counts{font-size:12px;margin:1px 0 3px}
 #review-meter{display:block;height:5px}
 .review-deck{overflow:clip}
-.review-deck:has(#review-card[hidden]){display:none}
+.review-deck:not(.is-dealing):has(#review-card[hidden]){display:none}
 #review-card{
   --tone:#fff;--deep:#fff;--card-border:#cfd8e5;--depth:0%;
   display:flex;flex-direction:column;justify-content:center;
@@ -102,6 +102,9 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
 .review-arrow{background:var(--card)}
 #review-prev{left:3px}
 #review-forward{right:3px}
+.outgoing-card{position:absolute;inset:0 0 auto;pointer-events:none;z-index:3}
+.review-deck.is-dealing #review-card{pointer-events:none}
+#review-card{touch-action:pan-y pinch-zoom;cursor:grab}
 .swipe-dragging{cursor:grabbing;user-select:none}
 
 #review-trash{position:absolute;top:6px;left:4px;width:44px;font-size:21px}
@@ -127,7 +130,7 @@ body:has(.card-only){overflow-x:clip}
 }
 .review-deck::before{inset:11px 18px -10px;opacity:.65;z-index:-2}
 .review-deck::after{inset:6px 9px -5px;z-index:-1}
-#review-card,.review-under{
+#review-card{
   --tone:var(--card);--deep:var(--card);--card-border:var(--line);--depth:0%;
   background:var(--tone);
   background:color-mix(in srgb,var(--tone) calc(100% - var(--depth)),var(--deep));
@@ -139,17 +142,17 @@ body:has(.card-only){overflow-x:clip}
   transform-origin:50% 76%;user-select:none;
 }
 #review-card input{user-select:text}
-#review-card[data-tone="again"],.review-under[data-tone="again"]{--tone:#fff8f3;--deep:#e7ae92;--card-border:#d3a187}
-#review-card[data-tone="known"],.review-under[data-tone="known"]{--tone:#f5f8ff;--deep:#a5c0eb;--card-border:#96acd1}
-#review-card[data-tone="mastered"],.review-under[data-tone="mastered"]{--tone:#f2faf6;--deep:#a1c9b3;--card-border:#89b39e}
+#review-card[data-tone="again"]{--tone:#fff8f3;--deep:#e7ae92;--card-border:#d3a187}
+#review-card[data-tone="known"]{--tone:#f5f8ff;--deep:#a5c0eb;--card-border:#96acd1}
+#review-card[data-tone="mastered"]{--tone:#f2faf6;--deep:#a1c9b3;--card-border:#89b39e}
 @media(prefers-color-scheme:dark){
-  #review-card[data-tone="again"],.review-under[data-tone="again"]{--tone:#322820;--deep:#7b4838;--card-border:#986648}
-  #review-card[data-tone="known"],.review-under[data-tone="known"]{--tone:#212f45;--deep:#3e5a91;--card-border:#5c74aa}
-  #review-card[data-tone="mastered"],.review-under[data-tone="mastered"]{--tone:#22342e;--deep:#3c624f;--card-border:#609378}
+  #review-card[data-tone="again"]{--tone:#322820;--deep:#7b4838;--card-border:#986648}
+  #review-card[data-tone="known"]{--tone:#212f45;--deep:#3e5a91;--card-border:#5c74aa}
+  #review-card[data-tone="mastered"]{--tone:#22342e;--deep:#3c624f;--card-border:#609378}
 }
-.review-under{position:absolute;inset:0;display:grid;place-items:center;padding:44px;pointer-events:none;z-index:1}
-.review-under-label{position:absolute;top:21px;margin:0;font-size:13px;color:var(--sub)}
-.review-under-prompt{font-size:clamp(25px,7vw,42px);font-weight:700;line-height:1.2;text-align:center;margin:0;overflow-wrap:anywhere}
+
+
+
 #review-label{font-size:12px;color:var(--sub);font-weight:600}
 #review-prompt{font-size:clamp(25px,7vw,42px);letter-spacing:.015em;line-height:1.2}
 .review-arrow{
@@ -202,10 +205,7 @@ body:has(.card-only){overflow-x:clip}
   <p class="caption" id="review-counts"></p>
   <progress id="review-meter" value="0" aria-label="本组已记住的词数"></progress>
   <div class="review-deck">
-  <div class="review-under" hidden aria-hidden="true">
-    <p class="review-under-label"></p>
-    <p class="review-under-prompt"></p>
-  </div>
+  <div class="outgoing-card" hidden aria-hidden="true" inert></div>
   <div class="list" id="review-card">
     <button type="button" class="mode" id="review-trash" aria-label="移入垃圾桶" title="移入垃圾桶">&#x1F5D1;&#xFE0E;</button>
     <button type="button" class="mode review-arrow" id="review-prev" aria-label="向前翻一张">&lt;</button>
@@ -485,5 +485,5 @@ mode.addEventListener('click', () => {
 });
 render();
 </script>
-<script src="flashcards.js?v=deck-v3"></script>
+<script src="flashcards.js?v=deck-v4"></script>
 </html>
