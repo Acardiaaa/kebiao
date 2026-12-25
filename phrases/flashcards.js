@@ -55,6 +55,7 @@
   } catch {}
   phraseRatings = data.ratings;
   data.againCounts ??= {};
+  data.mistakes ??= {};
   phraseAgainCounts = data.againCounts;
   document.querySelectorAll('[data-rating-id]').forEach(updatePhraseRating);
   data.size = sizes.has(data.size) ? data.size : '10';
@@ -167,7 +168,7 @@
       ' · 拼写通过 ' + verified + '/' + total + ' · 不会 ' + counts.again + ' 条';
     meter.max = Math.max(1,total);
     meter.value = remembered;
-    newBatch.hidden = !complete || !hasOther || data.size === 'all';
+    newBatch.hidden = Boolean(answerReview) || !complete || !hasOther || data.size === 'all';
     return { complete, hasOther };
   }
 
@@ -200,7 +201,9 @@
       ? (hasOther ? '本组全部记住，拼写已通过。' : '所选词组已全部通过。')
       : '继续练这一组，直到每条词组都记住并拼写正确。';
     last.hidden = Boolean(item) || current.history.length === 0;
-    ratings.hidden = Boolean(answerReview);
+    const spellMode = item && current.spelling.includes(item.id);
+    const result = spellMode && lookingBack && current.answers?.[item.id];
+    ratings.hidden = Boolean(answerReview || spellMode);
     answerNav.hidden = !answerReview;
     answerUndo.disabled = undo.disabled || data.undo?.id !== item?.id;
     if (item) {
@@ -209,14 +212,16 @@
       setCardTone(card,item);
       controls.querySelector('#review-label').textContent = 'Unit ' + item.unit + ' · 第 ' + item.n + ' 条 · ' + rating + ' · 不会 ' + attempts + ' 次';
       prompt.textContent = item.zh;
-      english.textContent = item.en;
+      wordButtons(english,item.en);
       updateFavorite(favorite,item,false);
-      reveal(showAnswer);
+      toggle.hidden = Boolean(spellMode);
+      reveal(showAnswer || Boolean(spellMode && lookingBack));
       spelling.hidden = showAnswer || !current.spelling.includes(item.id) || lookingBack;
       masteredButton.disabled = !current.batch.passed.includes(item.id);
       masteredButton.title = masteredButton.disabled ? '通过拼写后可标记为已掌握' : '';
       spellingInput.value = '';
-      spellingResult.textContent = '';
+      spellingResult.replaceChildren();
+      if (result) showCorrection(spellingResult,result);
       Promise.resolve(loadPack(item.unit)).catch(() => {});
     }
     save();
@@ -228,7 +233,7 @@
     (card.hidden ? (next.hidden ? end : next) : toggle).focus({preventScroll:true});
   }
 
-  function mark(rating) {
+  function mark(rating,attempt = null) {
     if (flipping) return;
     if (answerReview) {
       turnCard(1);
@@ -248,12 +253,25 @@
       data.undo = {
         scope: scope.value, cursor, id: item.id,
         rating: data.ratings[item.id] ?? null,
+        mistake: data.mistakes[item.id] ?? null,
         count: data.againCounts[item.id] ?? null,
         round: {
           ...current, queue: [...current.queue], history: [...current.history],
           batch: { ...current.batch, passed: [...current.batch.passed] }
         }
       };
+      if (attempt) {
+        const id = item.id;
+        current.answers = {...current.answers,[id]:attempt};
+        const old = data.mistakes[id];
+        current.batch.passed = current.batch.passed.filter(n => n !== id);
+        if (attempt.correct) {
+          current.batch.passed.push(id);
+          if (old) data.mistakes[id] = {...old,fixed:true};
+        } else {
+          data.mistakes[id] = {...attempt,count:(old?.count ?? 0)+1,time:Date.now(),fixed:false};
+        }
+      }
       data.ratings[item.id] = rating;
       if (rating === 'again') {
         data.againCounts[item.id] = (data.againCounts[item.id] ?? 0) + 1;
@@ -295,9 +313,13 @@
     const cards = location.hash === '#flashcards';
     document.querySelector('main').classList.toggle('card-only', cards);
     const favorites = location.hash === '#favorites';
+    const errors = location.hash === '#mistakes';
+    mistakesTab.setAttribute('aria-pressed',String(errors));
+    mistakes.hidden = !errors;
+    if (errors) renderMistakes();
     const inTrash = location.hash === '#trash';
     trashPanel.hidden = !inTrash;
-    list.hidden = cards || favorites || inTrash;
+    list.hidden = cards || favorites || inTrash || errors;
     controls.hidden = !cards;
     favoritesPanel.hidden = !favorites;
     listTab.setAttribute('aria-pressed', String(!list.hidden));
@@ -433,7 +455,7 @@
 
   let swipeStart = null;
   card.addEventListener('pointerdown', event => {
-    if (flipping || !event.isPrimary || event.button !== 0 || event.target.closest('button,input,select,a')) return;
+    if (flipping || !event.isPrimary || event.button !== 0 || event.target.closest('button:not(.word-tip),input,select,a')) return;
     swipeStart = { id: event.pointerId, x: event.clientX, y: event.clientY, lastX:event.clientX, time:event.timeStamp, vx:0, horizontal: false };
   });
   card.addEventListener('pointermove', event => {
@@ -482,6 +504,10 @@
     const previous = data.undo;
     data.rounds[scope.value] = previous.round;
     cursor = previous.cursor;
+    if ('mistake' in previous) {
+      if (previous.mistake === null) delete data.mistakes[previous.id];
+      else data.mistakes[previous.id] = previous.mistake;
+    }
     if (previous.rating === null) delete data.ratings[previous.id];
     else data.ratings[previous.id] = previous.rating;
     if (previous.count === null) delete data.againCounts[previous.id];
@@ -538,27 +564,94 @@
       .replace(/[‘’]/g,"'").replace(/[‐‑–—]/g,'-').replace(/\s+/g,' ').trim();
   }
 
+  const mistakes = document.querySelector('#mistakes');
+  const mistakesTab = document.querySelector('#mistakes-tab');
+  mistakesTab.onclick = () => location.hash = 'mistakes';
+
+  // Shortest edit alignment, with replacements shown as a deletion plus insertion.
+  function compare(input,target) {
+    const a = [...input], b = [...target];
+    const m = a.length, n = b.length;
+    const d = Array.from({length:m+1},()=>new Uint16Array(n+1));
+    for (let i=m;i>=0;i--) for (let j=n;j>=0;j--) {
+      d[i][j] = i===m ? n-j : j===n ? m-i : a[i]===b[j] ? d[i+1][j+1] :
+        1+Math.min(d[i+1][j],d[i][j+1],d[i+1][j+1]);
+    }
+    const parts = [];
+    for (let i=0,j=0;i<m || j<n;) {
+      if (a[i]===b[j]) {parts.push(['span',a[i++]]); j++;}
+      else if (i<m && d[i][j]===1+d[i+1][j]) parts.push(['del',a[i++]]);
+      else if (j<n && d[i][j]===1+d[i][j+1]) parts.push(['ins',b[j++]]);
+      else parts.push(['del',a[i++]],['ins',b[j++]]);
+    }
+    return {target,distance:d[0][0],parts};
+  }
+
+  function showCorrection(node,result) {
+    if (result.correct) {
+      node.textContent = '拼写正确，已掌握';
+      return;
+    }
+    const line = element('span','correction');
+    line.lang = 'en';
+    for (const [kind,char] of compare(result.input,result.target).parts) {
+      const value = kind !== 'span' && char===' ' ? '␣' : char;
+      if (line.lastChild?.localName===kind) line.lastChild.append(value);
+      else line.append(element(kind,null,value));
+    }
+    node.replaceChildren(line);
+    if (node===spellingResult) node.append(element('small',null,'已记入错题本，下一轮再拼'));
+  }
+
+  function renderMistakes() {
+    const errors = Object.entries(data.mistakes).filter(([id])=>byId.has(id) && !discardedIds.has(id))
+      .sort(([,a],[,b])=>Number(a.fixed)-Number(b.fixed)||b.time-a.time);
+    mistakes.replaceChildren(element('h2',null,'待订正 '+errors.filter(([,e])=>!e.fixed).length+' 条 · 共 '+errors.length+' 条'));
+    if (!errors.length) mistakes.append(element('p','caption','拼错的词组会自动收录在这里。'));
+    else mistakes.append(element('p','caption','红色下划线表示补入，删除线表示多写，␣ 表示空格。'));
+    for (const [id,result] of errors) {
+      const item = byId.get(id);
+      const row = element('article','mistake');
+      const diff = element('div');
+      showCorrection(diff,result);
+      const answer = element('div','en');
+      wordButtons(answer,item.en);
+      row.append(element('small',null,'Unit '+item.unit+' · 第 '+item.n+' 条 · 错 '+result.count+' 次 · '+(result.fixed?'已订正':'待订正')),
+        element('h2',null,item.zh),diff,element('small',null,'正确拼写'),answer);
+      mistakes.append(row);
+    }
+  }
+
   spelling.addEventListener('submit', event => {
     event.preventDefault();
     const item = viewed(round());
-    if (!item || spelling.hidden) return;
-    const answer = normalizeSpelling(spellingInput.value);
-    if (!answer) {
+    if (!item || spelling.hidden || flipping) return;
+    const input = normalizeSpelling(spellingInput.value);
+    if (!input) {
       spellingResult.textContent = '先输入英文词组。';
       return;
     }
-    const matches = item.en.split(/\s+\/\s+/).some(variant => normalizeSpelling(variant) === answer);
-    spellingResult.textContent = matches ? '拼写正确。' : '拼写有出入，可以再试一次或查看英文。';
-    if (matches) {
-      const current = round();
-      if (!current.batch.passed.includes(item.id)) current.batch.passed.push(item.id);
-      masteredButton.disabled = false;
-      masteredButton.title = '';
-      groupProgress(current);
-      save();
-      reveal(true);
-    }
+    const best = item.en.split(/\s+\/\s+/).map(v=>compare(input,normalizeSpelling(v)))
+      .sort((a,b)=>a.distance-b.distance)[0];
+    const correct = !best.distance;
+    mark(correct?'mastered':'known',{input,target:best.target,correct});
   });
+
+  const info = document.querySelector('#word-info');
+  info.querySelector('button').onclick = ()=>info.close();
+  info.onclick = event => { if (event.target===info) info.close(); };
+  document.addEventListener('click',event=>{
+    const word = event.target.closest('.word-tip');
+    if (!word || (flipping && card.contains(word))) return;
+    const [meaning,root,hint] = glossary[word.textContent.toLowerCase()];
+    info.querySelector('h2').textContent = word.textContent;
+    const lines = info.querySelectorAll('p');
+    lines[0].textContent = meaning;
+    lines[1].textContent = root || '基础词，整体记忆';
+    lines[2].textContent = hint;
+    info.showModal();
+  });
+
   toggle.addEventListener('click', () => reveal(english.hidden));
   listen.addEventListener('click', () => {
     const item = viewed(round());
@@ -574,3 +667,5 @@
   });
   showView();
 })();
+
+const glossary = {"a": ["一个", "", "a patient 一位患者"], "abdominal": ["腹部的", "abdomin-腹部＋-al 形容词", "从 abdomen 腹部联想到腹痛"], "accepted": ["被认可的", "accept 接受＋-ed", "大家都接受的疗法"], "acid": ["酸", "", "amino acid 氨基酸，酸在后"], "acupuncture": ["针灸", "acu-针＋puncture 刺孔", "想象细针刺入穴位"], "acute": ["急性的", "acu-尖锐", "来得像针刺一样突然，与 chronic 对记"], "adjunct": ["辅助的；辅助物", "ad-向＋junct 连接", "附加到主疗法上的辅助治疗"], "administer": ["给予；施用", "ad-＋minister 服务", "护士给患者用药"], "adoptive": ["收养的", "adopt 收养＋-ive", "与 biological 亲生的对记"], "adrenaline": ["肾上腺素", "ad-靠近＋ren 肾＋-al＋-ine", "肾上腺靠近肾，紧张时想起它"], "advisor": ["顾问", "advise 建议＋-or 人", "给 advice 的人"], "agent": ["行动者；药剂", "ag-做＋-ent 人或物", "能自主行动的人是 autonomous agent"], "aggressive": ["积极的；侵袭性的", "ag-向＋gress 前进＋-ive", "治疗向前猛攻，记积极治疗"], "algorithm": ["算法", "按音节 al·go·rithm", "按步骤计算，末尾同 rhythm 一样有 thm"], "all": ["全部", "", "all treatment 所有治疗"], "allergic": ["过敏的", "allerg-过敏＋-ic", "人对花粉过敏用 be allergic to"], "allergy": ["过敏；过敏症", "allerg-过敏＋-y", "名词以 y 收尾，形容词换成 ic"], "alleviation": ["缓解", "alleviate 减轻＋-ion", "lev 有轻的意思，负担变轻"], "allocation": ["分配", "allocate 分配＋-ion", "把患者分到不同组，双 l"], "alternative": ["替代的；替代方案", "altern-交替＋-ative", "一个不行就换另一个"], "amino": ["氨基的", "amin-胺＋-o", "amino 在 acid 前，合成氨基酸"], "an": ["一个", "", "元音音素前用 an，如 an infection"], "analgesia": ["镇痛；无痛", "an-无＋alges 痛觉＋-ia 状态", "没有痛觉就是无痛"], "and": ["和", "", "把两侧并列的词连起来"], "animal": ["动物", "anim-生命、气息", "联想 animation 让画面动起来"], "antibiotic": ["抗生素", "anti-抗＋bio 生命＋-tic", "抗击细菌的药，注意两个 i"], "antigen": ["抗原", "anti-与抗体相关＋-gen 产生", "抗原 antigen 与抗体 antibody 成对记"], "anxiety": ["焦虑", "anxi-焦虑＋-ety", "anxious 是焦虑的，名词末尾换 ety"], "aorto": ["主动脉的", "aort-主动脉＋连接元音 o", "aorta 去 a 接 o，再接 coronary"], "appetite": ["食欲", "按音节 ap·pe·tite", "看到美食胃口大开，双 p"], "approved": ["获批准的", "approve 批准＋-ed", "审批盖章，两个 p"], "around": ["围绕；大约", "a-＋round 圆", "绕钟一圈就是全天"], "array": ["一系列；排列", "", "一整排东西组成 an array of"], "arterial": ["动脉的", "arteri-动脉＋-al", "artery 去 y 换 ial"], "as": ["如同；作为", "", "as usual 像往常一样"], "attack": ["攻击；发作", "", "突然袭来，双 t"], "autoimmune": ["自身免疫的", "auto-自身＋immune 免疫的", "免疫系统针对自己"], "autonomous": ["自主的", "auto-自己＋nom 法则＋-ous", "自己给自己定规则"], "autonomy": ["自主权", "auto-自己＋nom 法则＋-y", "自己作决定的权利"], "available": ["可获得的；有空的", "avail 有用＋-able 可以", "需要时能找到"], "bacillus": ["杆菌", "bacill-小杆＋-us", "两个 l 像两根小杆"], "based": ["以…为基础的", "base 基础＋-ed", "evidence-based 以证据为基础"], "be": ["是；处于", "", "be exposed to 处于暴露状态"], "beaten": ["被踩出的；被打败的", "beat 的过去分词", "反复踩出的路是 beaten path"], "become": ["变得", "be-＋come", "走到一种新状态"], "bed": ["床", "", "bed rest 卧床休息"], "bedridden": ["卧床不起的", "bed 床＋ridden 受困的", "被困在床上，双 d"], "beneficence": ["行善；有利原则", "bene-好＋fic 做＋-ence", "为患者做好事"], "bilateral": ["双侧的", "bi-两＋later 侧＋-al", "左右两侧同时出现"], "bilirubin": ["胆红素", "bili-胆汁＋rub 红＋-in", "胆汁里的红色素，联想 ruby 红宝石"], "biological": ["生物学的；亲生的", "bio-生命＋log 研究＋-ical", "亲生父亲有生物学联系"], "biomedical": ["生物医学的", "bio-生命＋medical 医学的", "生物加医学"], "bioterrorist": ["生物恐怖主义者；生物恐怖的", "bio-生物＋terrorist 恐怖分子", "先写 bio，再写 terrorist"], "block": ["块；阻断", "", "building block 像搭积木的基本块"], "blood": ["血液", "", "blood flow 血流，双 o"], "bottled": ["瓶装的", "bottle 瓶＋-ed", "装进瓶里的水"], "brain": ["脑", "", "大脑像指挥中心"], "breathing": ["呼吸", "breathe 呼吸＋-ing", "动词 breathe 去 e 再加 ing"], "bubonic": ["腹股沟淋巴结肿大的；腺鼠疫的", "bubon-淋巴结肿块＋-ic", "记 bubo 肿块与 bubonic plague 腺鼠疫"], "building": ["建造；建筑物", "build 建造＋-ing", "building blocks 用来搭建的积木"], "burgeoning": ["迅速增长的", "burgeon 萌发＋-ing", "像嫩芽一样迅速长大"], "bypass": ["旁路；搭桥", "by 旁边＋pass 经过", "从堵塞处旁边绕过去"], "caloric": ["热量的", "calor-热＋-ic", "联想 calorie 卡路里"], "cap": ["盖子", "", "帽子盖头，瓶盖盖瓶"], "care": ["照护；关心", "", "care for 照顾某人"], "case": ["病例；情况", "", "一个患者对应一份病例"], "centered": ["以…为中心的", "center 中心＋-ed", "patient 放前面，患者在中心"], "chest": ["胸部", "", "联想胸片 chest X-ray"], "childproof": ["防儿童开启的", "child 儿童＋-proof 防…的", "像 waterproof 防水一样记"], "chronic": ["慢性的", "chron-时间＋-ic", "持续时间长，与 acute 对记"], "circulation": ["循环", "circul-圆圈＋-ation", "血液在体内绕圈"], "clinical": ["临床的", "clinic 诊所＋-al", "从诊所想到临床"], "clock": ["钟", "", "around the clock 绕钟一圈"], "closely": ["紧密地", "close 接近＋-ly", "距离近，联系也紧密"], "comfort": ["舒适；安慰", "com-＋fort 强", "安慰让人重新有力量"], "complaints": ["不适；主诉", "complain 抱怨＋-t＋-s", "患者说出来的不舒服"], "complementary": ["补充的", "complement 补足＋-ary", "补全 complete，记住中间是 e"], "complications": ["并发症", "complicate 使复杂＋-ion＋-s", "额外问题使病情复杂"], "computerized": ["计算机化的", "computer＋-ize 使…化＋-ed", "用电脑处理图像"], "confusion": ["困惑；意识混乱", "confuse 混淆＋-ion", "事情混在一起分不清"], "congestive": ["充血的；淤积的", "congest 堵塞＋-ive", "想象交通拥堵 congestion"], "conjunctivitis": ["结膜炎", "conjunctiv-结膜＋-itis 炎症", "conjunctiva 去 a 加 itis"], "consent": ["同意；许可", "con-共同＋sent 感受", "双方意见一致"], "contract": ["感染；合同", "con-一起＋tract 拉", "contract meningitis 染上脑膜炎"], "control": ["控制；对照", "", "实验组旁边是 control group"], "conventional": ["常规的", "convention 惯例＋-al", "按惯例做"], "coronary": ["冠状动脉的", "coron-冠＋-ary", "血管像冠一样围住心脏"], "correlated": ["相关的", "cor-共同＋relate 联系＋-ed", "两个变化连在一起，双 r"], "cost": ["费用；成本", "", "cost 和 effect 对照投入与效果"], "counter": ["柜台", "", "药店柜台上能买到的药"], "course": ["过程；疗程", "", "疾病走过的路就是病程"], "crude": ["粗略的；未经加工的", "", "粗略算法还没精细加工"], "curable": ["可治愈的", "cure 治愈＋-able 可以", "去 e 加 able"], "curb": ["抑制；路缘", "", "路缘挡住车，联想控制食欲"], "damage": ["损害", "", "liver damage 肝损伤"], "decaying": ["腐坏的", "decay 腐坏＋-ing", "牙齿慢慢蛀坏，保留 y"], "decision": ["决定", "decide 决定的名词形式", "decide 的 d 换成 s 再接 ion"], "dental": ["牙齿的", "dent-牙＋-al", "dentist 牙医看牙"], "design": ["设计", "de-＋sign 标记", "先画出研究方案"], "dexa": ["双能X线吸收测定法", "dual-energy X-ray absorptiometry", "取 D、E、X、A 四个字母"], "dialysis": ["透析", "dia-穿过＋lysis 分解、分离", "隔着膜分离物质"], "diastolic": ["舒张期的", "diastol-舒张＋-ic", "diastole 舒张期去 e 加 ic"], "die": ["死亡", "", "die of 死于某病"], "dietician": ["营养师", "diet 饮食＋-ician 专业人员", "管饮食的人，教材用 c，也写 dietitian"], "diminished": ["减弱的", "diminish 减少＋-ed", "联想 mini 变小"], "discharge": ["出院；排出", "dis-解除＋charge 负责", "解除住院状态"], "discontinue": ["停止", "dis-相反＋continue 继续", "不再继续"], "disease": ["疾病", "dis-失去＋ease 舒适", "失去舒适感"], "distribution": ["分配；分布", "distribute 分发＋-ion", "把资源分到各处"], "domain": ["领域", "", "记专业人员负责的范围"], "dosage": ["剂量；给药量", "dose 一剂＋-age", "dose 去 e 加 age"], "drug": ["药物", "", "drug resistance 耐药性"], "east": ["东方", "", "太阳从东边升起，与 west 对记"], "effect": ["效果；作用", "ef-向外＋fect 做", "做出来的结果"], "effectiveness": ["有效性", "effective 有效的＋-ness", "把有效变成名词"], "electrical": ["电的", "electr-电＋-ical", "电刺激用 electrical"], "electronic": ["电子的", "electron 电子＋-ic", "电子病历用 electronic"], "emboli": ["栓子（复数）", "embolus 栓子的复数", "us 结尾换 i"], "emergency": ["紧急情况", "emerg-出现＋-ency", "突然出现的急事"], "emergent": ["新出现的；紧急的", "emerge 出现＋-ent", "与 emerging 一起记"], "emerging": ["正在出现的", "emerge 出现＋-ing", "新发疾病正在出现"], "emission": ["发射", "e-向外＋miss 送＋-ion", "把粒子送出去，双 s"], "empowerment": ["赋权", "em-使＋power 权力＋-ment", "把决定权交给患者"], "end": ["末尾；终点", "", "end of life 生命末期"], "epidemiology": ["流行病学", "epi-在…上＋dem 人群＋-ology 学科", "研究人群中疾病的分布"], "establishment": ["机构；权威群体", "establish 建立＋-ment", "已建立起来的专业体系"], "ethical": ["伦理的", "ethic 伦理＋-al", "ethical principle 伦理原则"], "ethicist": ["伦理学家", "ethic 伦理＋-ist 专家", "研究伦理的人"], "evaluation": ["评价；评估", "evaluate 评估＋-ion", "联想 value，判断价值"], "evidence": ["证据", "evident 明显的同族词", "使事实变明显的材料"], "exacerbate": ["加重；使恶化", "ex-加强＋acer 尖锐", "按 ex·ac·er·bate 分段拼"], "examination": ["检查；考试", "examine 检查＋-ation", "检查身体或知识"], "exclusive": ["独有的；排他的", "ex-向外＋clus 关闭＋-ive", "把其他人关在外面"], "excrete": ["排泄", "ex-向外＋cret 分离", "分离后排出体外"], "experimental": ["实验性的", "experiment 实验＋-al", "实验性治疗"], "experimentation": ["实验；试验", "experiment＋-ation", "self 在前就是自我实验"], "exposed": ["暴露的", "expose 暴露＋-ed", "be exposed to 暴露于"], "facility": ["设施；机构", "facil-容易＋-ity", "提供便利的场所"], "failure": ["衰竭；失败", "fail 失效＋-ure", "心脏功能失效"], "fair": ["公平的", "", "fair play 公平竞争"], "fairness": ["公平性", "fair 公平＋-ness", "形容词加 ness 变名词"], "family": ["家庭", "", "family practice 面向家庭的全科医疗"], "fatal": ["致命的", "fat-命运＋-al", "用 fate 命运联想致命结局"], "father": ["父亲", "", "与 mother 母亲对记"], "fever": ["发热", "", "高烧 high fever"], "flow": ["流动；流量", "", "想象血像河水一样流动"], "flu": ["流感", "influenza 的简写", "取中间的 flu"], "follow": ["跟随", "", "follow-up 跟进、随访"], "food": ["食物", "", "food allergy 食物过敏"], "formal": ["正式的", "form 形式＋-al", "有规范形式的"], "formula": ["配方；公式", "按音节 for·mu·la", "把药材按公式配好"], "function": ["功能；发挥作用", "funct-履行＋-ion", "某器官能完成的任务"], "gamma": ["伽马", "希腊字母 γ", "在 alpha、beta 之后"], "genetic": ["遗传的", "gen-产生、基因＋-etic", "联想 gene 基因"], "go": ["去；经历", "", "go through 经历"], "grain": ["谷物；颗粒", "", "一粒米 a grain of rice"], "group": ["组；群体", "", "研究对象分组"], "harm": ["伤害", "", "do no harm 不伤害"], "health": ["健康", "与 healthy 同族", "健康的 healthy 去 y"], "heart": ["心脏", "", "想象心形图案"], "hepatitis": ["肝炎", "hepat-肝＋-itis 炎症", "肝加炎，连起来读"], "herb": ["草药", "", "herbal 去 al 得草药"], "herbal": ["草药的", "herb 草药＋-al", "herbal formula 草药配方"], "herbicide": ["除草剂", "herb 草＋-icide 杀灭剂", "杀草和杀虫对记"], "hippocratic": ["希波克拉底的", "Hippocrates 人名派生", "人名开头双 p，后接 Oath"], "home": ["家；照护机构", "", "nursing home 护理院"], "hospice": ["临终关怀；安宁疗护机构", "hosp-接待、照料", "与 hospital 对记，结尾 ice"], "hospital": ["医院", "hosp-接待、照料", "hospital stay 住院"], "human": ["人；人类的", "", "human subject 人体研究受试者"], "ideal": ["理想；理想的", "与 idea 想法同族", "心中最好的 idea"], "illness": ["疾病", "ill 生病的＋-ness", "生病的状态"], "imbalance": ["失衡", "im-不＋balance 平衡", "天平一边沉下去"], "immune": ["免疫的", "", "immune system 免疫系统，双 m"], "impact": ["影响；冲击", "im-向内＋pact 撞紧", "碰撞产生影响"], "in": ["在…中", "", "in distribution 在分配中"], "inactivity": ["缺乏活动", "in-不＋activity 活动", "活动前加否定"], "incidence": ["新发率；发生率", "incid-发生＋-ence", "新发生的病例，与 prevalence 对记"], "increasing": ["日益增长的", "increase 增加＋-ing", "曲线向上"], "infection": ["感染", "infect 感染＋-ion", "病原体进入后发生感染"], "infectious": ["传染性的；感染性的", "infect 感染＋-ious", "感染名词用 ion，形容词用 ious"], "infiltrates": ["浸润影；浸润物", "in-进入＋filtr 过滤＋-ate＋-s", "想象液体渗进组织"], "informed": ["知情的", "inform 告知＋-ed", "被告知后再同意"], "infrastructure": ["基础设施", "infra-下方＋structure 结构", "支撑上层的底部结构"], "intake": ["摄入量", "in 向内＋take 拿", "拿进体内的量"], "integrative": ["整合的", "integrate 整合＋-ive", "把东西方医学结合起来"], "intensive": ["加强的；密集的", "intens-强烈＋-ive", "ICU 的 I"], "interferon": ["干扰素", "interfere 干扰＋-on", "记住干扰一词的 interfer"], "internal": ["内部的；内科的", "intern-内部＋-al", "internal medicine 内科学"], "intervention": ["干预", "inter-之间＋vent 来＋-ion", "来到中间插手干预"], "into": ["进入；变成", "in＋to", "从外到内，塑造成某种形状"], "intravenous": ["静脉内的", "intra-里面＋ven 静脉＋-ous", "IV 的 I 和 V"], "investigation": ["调查；研究", "investigate 调查＋-ion", "像侦探一样调查病因"], "irb": ["机构审查委员会", "Institutional Review Board", "机构、审查、委员会各取首字母"], "jaundice": ["黄疸", "jaun-黄色", "联想法语 jaune 黄色"], "judgment": ["判断；判断力", "judge 判断＋-ment", "美式拼写去掉 e"], "justice": ["公正；正义", "just 公正的＋-ice", "与 fairness 公平一起记"], "labored": ["费力的", "labor 劳动＋-ed", "呼吸也像干重活"], "latent": ["潜伏的", "lat-隐藏＋-ent", "藏着没显现"], "left": ["左侧的", "", "与 right 对记"], "lesion": ["病灶；损伤", "les-损伤＋-ion", "想象影像上的异常区域"], "level": ["水平；程度", "", "水平线表示高低"], "life": ["生命；生活", "", "quality of life 生活质量"], "lifestyle": ["生活方式", "life 生活＋style 方式", "两个词直接连写"], "literature": ["文献；文学", "liter-文字＋-ature", "文字资料汇集成文献"], "liver": ["肝脏", "", "联想 liver damage 肝损伤"], "living": ["生活；活着的", "live 生活＋-ing", "去 e 再接 ing"], "load": ["负荷；负担", "", "想象身上的重物"], "lobe": ["叶；肺叶", "", "像树叶一样分叶"], "loss": ["丧失；减少", "lose 失去的名词", "lose 变 loss，双 s"], "lower": ["较低的；下部的", "low 低＋-er", "下肺叶 lower lobe"], "machine": ["机器", "", "life-support machine 生命支持设备"], "magnetic": ["磁性的", "magnet 磁铁＋-ic", "磁铁有磁性"], "maintenance": ["维持；保养", "maintain 的名词", "注意中间写 ten，末尾 ance"], "making": ["制作；作出", "make 做＋-ing", "make a decision 变 decision-making"], "malaise": ["不适；倦怠", "mal-不好＋aise 舒适", "不舒服，末尾 aise"], "malaria": ["疟疾", "mal-坏＋aria 空气", "旧称来自坏空气，用来记拼写"], "mammogram": ["乳房X线片", "mamm-乳房＋-gram 影像记录", "两个 m 连着，结尾是图像"], "management": ["管理；处理", "manage 管理＋-ment", "manage 保留 e"], "measure": ["措施；测量", "", "take measures 采取措施"], "mechanism": ["机制；机理", "mechan-机械＋-ism", "想象齿轮如何运转"], "mechanistic": ["机械论的；机制层面的", "mechan-机械＋-istic", "把复杂现象看作机器运转"], "media": ["媒体；媒介", "medium 的复数形式", "social media 社交媒体"], "medical": ["医学的", "medic-医治＋-al", "medical 修饰名词"], "medication": ["药物；用药", "medicate 用药＋-ion", "想到处方上的药"], "medicine": ["医学；药物", "medic-医治＋-ine", "学科和药品都能用"], "meningitis": ["脑膜炎", "mening-脑膜＋-itis 炎症", "脑膜加炎"], "metabolic": ["代谢的", "metabol-代谢＋-ic", "代谢名词 ism 换 ic"], "metabolism": ["新陈代谢", "metabol-变化＋-ism", "体内不断发生物质变化"], "metastases": ["转移灶（复数）", "metastasis 的复数", "末尾 sis 换 ses"], "microbe": ["微生物", "micro-微小＋与 bios 生命相关的词基", "想象显微镜下的小生物"], "micronutrient": ["微量营养素", "micro-微量＋nutrient 营养素", "营养素前加 micro"], "modality": ["方式；治疗手段", "mod-方式＋-ality", "联想 mode 模式"], "model": ["模型；模式", "", "动物模型 animal model"], "mold": ["塑造；模具", "", "用模具塑成形"], "morbidity": ["患病情况；发病率", "morbid 患病的＋-ity", "与 mortality 死亡率区分"], "morphine": ["吗啡", "morph-＋-ine 药物名结尾", "按 mor·phine 拼，ph 发 f"], "mosquito": ["蚊子", "西班牙语 mosca 苍蝇＋-ito 小", "小飞虫，记中间 qu"], "multiple": ["多个的；多发性", "multi-多＋-ple 倍", "多个部位同时出现"], "nausea": ["恶心", "naus-船", "想象晕船想吐"], "needs": ["需求", "need 需要＋-s", "心理需求常用复数"], "nervous": ["神经的；紧张的", "nerv-神经＋-ous", "紧张时神经绷紧"], "neurodegeneration": ["神经退行性变", "neuro-神经＋degeneration 退化", "神经功能逐渐退化"], "neurological": ["神经系统的；神经病学的", "neuro-神经＋log 学科＋-ical", "neurology 换成形容词"], "neuromuscular": ["神经肌肉的", "neuro-神经＋muscular 肌肉的", "神经指挥肌肉"], "neuron": ["神经元", "neur-神经＋-on", "神经信号的传递单元"], "neurosurgeon": ["神经外科医生", "neuro-神经＋surgeon 外科医生", "神经加外科医生"], "new": ["新的", "", "new strain 新毒株"], "nursing": ["护理", "nurse 护理＋-ing", "护士做的工作"], "nutrition": ["营养", "nutri-滋养＋-tion", "与 nutrient 营养素一起记"], "oath": ["誓言", "", "take an oath 宣誓"], "obligation": ["义务", "ob-＋lig 绑定＋-ation", "被责任约束"], "obstructive": ["阻塞性的", "obstruct 阻碍＋-ive", "想象通道被堵住"], "occupational": ["职业的；作业的", "occupation 职业、活动＋-al", "occupational therapy 作业治疗"], "of": ["…的", "", "quality of life 从后往前读"], "off": ["离开；偏离", "", "off the path 离开小路"], "office": ["办公室；诊室", "", "医生办公、接诊的地方"], "operating": ["手术的；操作中的", "operate 手术＋-ing", "手术台用 operating table"], "operative": ["手术的", "operate 手术＋-ive", "post-operative 手术后的"], "optimal": ["最佳的", "optim-最好＋-al", "最佳状态用形容词"], "optimize": ["优化", "optim-最好＋-ize 使", "使之达到最佳"], "option": ["选项；选择", "opt 选择＋-ion", "列出可选方案"], "outcome": ["结果；结局", "out 出＋come 来", "最后出来的结果"], "over": ["超过；在…上方", "", "over the counter 越过柜台"], "overload": ["超负荷", "over-超过＋load 负荷", "装得太多超过容量"], "pain": ["疼痛", "", "pain relief 缓解疼痛"], "palliative": ["姑息的；缓和的", "palliate 缓解＋-ive", "缓解痛苦，双 l"], "pandemic": ["大流行", "pan-全部＋dem 人群＋-ic", "波及广泛人群"], "panic": ["恐慌", "", "panic attack 惊恐发作"], "pap": ["巴氏的", "Papanicolaou 姓氏的简称", "取人名前三个字母，Pap smear"], "paracetamol": ["对乙酰氨基酚", "按拼写 para·cet·amol", "分三段读，末尾 mol"], "paradigm": ["范式；典范", "para-旁、对照＋deigm 示例", "作为样板对照，g 不发音"], "paternalistic": ["家长式的", "pater-父亲＋-nal＋-istic", "像家长一样替别人决定"], "path": ["路径；小路", "", "beaten path 走惯的路"], "pathogenic": ["致病的", "patho-疾病＋-genic 产生的", "能引起疾病"], "pathophysiology": ["病理生理学", "patho-疾病＋physiology 生理学", "研究疾病状态下的生理变化"], "patient": ["患者；有耐心的", "pati-忍受＋-ent", "忍受病痛的人"], "pediatric": ["儿科的", "ped-儿童＋iatr 医治＋-ic", "给儿童看病"], "perform": ["执行；实施", "", "perform surgery 实施手术"], "perfusion": ["灌注", "per-穿过＋fus 倾注＋-ion", "血液灌入并流过组织"], "peripheral": ["外周的", "peri-周围＋pher 携带＋-al", "从中心向周围想"], "permanent": ["永久的", "per-持续＋man 留下＋-ent", "一直留下不消失"], "perpetual": ["持续不断的", "按音节 per·pet·u·al", "两个 p 反复出现"], "pesticide": ["杀虫剂；农药", "pest 害虫＋-icide 杀灭剂", "杀害虫用 pest"], "phenotype": ["表型", "pheno-显现＋type 类型", "表现出来的特征"], "physical": ["身体的；物理的", "physic-自然、物理＋-al", "体检检查身体，物理治疗也用它"], "physician": ["内科医生；医师", "physic 旧指医术＋-ian 从业者", "末尾 ian 指人"], "physiologic": ["生理的", "physio-自然、生理＋log 研究＋-ic", "physiology 的形容词"], "plague": ["瘟疫；鼠疫", "", "bubonic plague 腺鼠疫，末尾 gue"], "planner": ["规划人员", "plan 计划＋-er", "做计划的人，双 n"], "plausible": ["看似合理的", "plaus-赞同＋-ible 可以", "能让人点头接受"], "pneumonia": ["肺炎", "pneumon-肺＋-ia 状态", "开头 p 不发音，拼写别漏"], "positron": ["正电子", "positive 正的＋electron 电子的混成词", "正电荷取 posi，电子取 tron"], "post": ["在…之后", "post-后", "与 pre- 对记"], "practice": ["实践；行医", "", "medical practice 医疗实践"], "practicing": ["执业的", "practice 执业＋-ing", "正在行医的医生"], "precision": ["精确；精准", "pre-＋cis 切＋-ion", "想象精确切开"], "preclinical": ["临床前的", "pre-之前＋clinical 临床的", "进入临床之前"], "prescription": ["处方", "pre-预先＋script 写＋-ion", "医生预先写好用药单"], "pressure": ["压力", "press 压＋-ure", "按压时感到压力"], "prevalence": ["患病率；流行程度", "prevalent 普遍的名词形式", "看现有病例，与新发 incidence 对记"], "prevention": ["预防", "pre-之前＋vent 来＋-ion", "在疾病来之前防范"], "preventive": ["预防性的", "prevent 预防＋-ive", "名词 ion 换成 ive"], "primary": ["初级的；原发的", "prim-第一＋-ary", "最先出现、第一层级"], "principle": ["原则", "", "规则 rule 和 principle 都以 le 结尾"], "procedure": ["程序；操作", "proced-前进＋-ure", "按步骤向前做"], "process": ["过程", "pro-向前＋cess 走", "一步步走完，双 s"], "professional": ["专业人员；专业的", "profession 职业＋-al", "从事专业工作的人"], "professor": ["教授", "profess 公开讲授＋-or 人", "在讲台上授课的人"], "prognosis": ["预后", "pro-提前＋gnos 知道＋-is", "预先判断病情走向"], "program": ["计划；项目", "pro-在前＋gram 写", "把计划提前写下"], "progressive": ["进行性的", "progress 进展＋-ive", "病情不断发展"], "protein": ["蛋白质", "按拼写 pro·tein", "吃鸡蛋补蛋白，记 ei 顺序"], "protocol": ["方案；规程", "按音节 pro·to·col", "研究开始前写好方案"], "provide": ["提供", "pro-提前＋vid 看", "预先看到需要并提供帮助"], "provider": ["提供者", "provide 提供＋-r 人", "提供医疗服务的人"], "psychological": ["心理的", "psych-心灵＋log 研究＋-ical", "心理学 psychology 变形容词"], "public": ["公共的", "", "public health 公共卫生"], "pulmonary": ["肺的", "pulmon-肺＋-ary", "想到肺部就记 pulmon"], "purview": ["范围；权限", "按拼写 pur·view", "能看见的 view 联想管辖范围"], "quality": ["质量；品质", "", "quality of life 生活质量"], "random": ["随机的", "", "闭眼抽签就是 random"], "randomized": ["随机化的", "random 随机＋-ize 使＋-ed", "随机分组后做试验"], "ray": ["射线；光线", "", "一束光 a ray of light"], "re": ["再次", "re-再、重新", "re-emerging 再次出现"], "real": ["真实的；实际的", "", "real-time 实时的"], "recommend": ["推荐；建议", "re-＋commend 称赞", "称赞后推荐，一个 c 两个 m"], "record": ["记录；病历", "re-再＋cord 心", "用记录帮自己记在心里"], "recurrent": ["反复发生的", "re-再＋curr 跑＋-ent", "病又跑回来，双 r"], "reductionistic": ["还原论的", "reduction 还原＋-istic", "把整体拆成更小部分研究"], "refill": ["再装满；续配", "re-再次＋fill 装满", "药瓶再次装满"], "registered": ["注册的", "register 登记＋-ed", "登记在册"], "rehabilitation": ["康复", "re-重新＋habil 能力＋-itation", "重新获得活动能力"], "relapse": ["复发", "re-再＋laps 滑落", "病情又滑回去"], "relationship": ["关系", "relation 联系＋-ship 状态", "患者与医务人员之间的联系"], "renew": ["更新；续开", "re-再＋new 新", "使旧处方重新有效"], "report": ["报告", "re-回＋port 带", "把检查结果带回来"], "research": ["研究", "re-加强＋search 搜寻", "深入搜寻答案"], "residency": ["住院医师培训", "resident 住院医师的名词形式", "住院医师经历的培训期"], "resistance": ["抵抗；耐药性", "resist 抵抗＋-ance", "抵抗药物作用"], "resonance": ["共振", "re-回＋son 声音＋-ance", "听到回响想到共振"], "respiratory": ["呼吸的", "respir-呼吸＋-atory", "respiration 呼吸变形容词"], "respond": ["回应；起反应", "re-回＋spond 答", "身体对治疗作出回应"], "rest": ["休息", "", "bed rest 在床上休息"], "restraint": ["克制；约束", "restrain 约束＋-t", "给行为拉上缰绳"], "resurgent": ["再度兴起的", "re-再＋surg 升起＋-ent", "像浪潮再次涌起"], "risk": ["风险", "", "risk of relapse 复发风险"], "scan": ["扫描", "", "想象扫描仪扫过身体"], "scarlet": ["猩红色的", "", "scarlet fever 猩红热"], "scientific": ["科学的", "scient-知识＋-ific", "science 科学对应的形容词"], "sclerosis": ["硬化", "scler-硬＋-osis 病理状态", "变硬的状态"], "screening": ["筛查", "screen 筛选＋-ing", "像筛子一样筛出需要进一步检查的人"], "search": ["搜索", "", "search term 搜索词"], "seasonality": ["季节性", "season 季节＋-al＋-ity", "随季节变化的特点"], "secondary": ["第二级的；继发的", "second 第二＋-ary", "排在 primary 之后"], "sedentary": ["久坐的", "sed-坐＋-entary", "联想 sit，一坐就是一天"], "self": ["自己；自我", "", "self-experimentation 自我实验"], "severe": ["严重的", "", "severe pain 剧痛"], "shape": ["形状；塑造", "", "mold into a shape 塑成某种形状"], "shift": ["转变；转移", "", "换挡时出现变化"], "skilled": ["熟练的；专业的", "skill 技能＋-ed", "掌握技能的"], "skin": ["皮肤", "", "skin test 皮肤试验"], "slow": ["缓慢的；减缓", "", "slow down 慢下来"], "smear": ["涂片；涂抹", "", "在玻片上涂一层"], "social": ["社会的；社交的", "soci-伙伴、社会＋-al", "在社交媒体上交朋友"], "spiritual": ["精神的；心灵的", "spirit 精神＋-ual", "心灵方面的支持"], "stamina": ["耐力；体力", "按音节 sta·mi·na", "跑长跑需要耐力"], "station": ["站；工作区", "stat-站立＋-ion", "护士工作的站点"], "statistics": ["统计数据；统计学", "statistic 统计量＋-s", "按 sta·tis·tics 分段"], "stay": ["停留", "", "hospital stay 在医院停留"], "stimulation": ["刺激", "stimulate 刺激＋-ion", "电刺激使肌肉有反应"], "strain": ["菌株；毒株；拉伤", "", "new flu strain 新流感毒株"], "strategy": ["策略", "按音节 strat·e·gy", "先定策略再行动"], "stress": ["压力；应激", "", "stress management 管理压力"], "strict": ["严格的", "strict-拉紧", "把规定收得很紧"], "study": ["研究；学习", "", "随访研究 follow-up study"], "subject": ["受试者；主题", "sub-下＋ject 投放", "置于研究观察之下的人"], "support": ["支持", "sup-在下＋port 承载", "从下方托住，双 p"], "surface": ["表面", "sur-在上＋face 面", "最上面的一层"], "surge": ["激增；涌起", "", "想象浪潮突然升高"], "surgery": ["外科；手术", "与 surgeon 外科医生同族", "医生是 surgeon，手术是 surgery"], "surgical": ["外科的；手术的", "surg-外科＋-ical", "surgery 的形容词"], "surveillance": ["监测；监视", "sur-在上＋veill 看守＋-ance", "从高处持续观察，双 l"], "swine": ["猪", "", "swine flu 猪流感"], "symptom": ["症状", "按拼写 symp·tom", "患者感觉到的不适，别漏 p"], "syndrome": ["综合征", "syn-一起＋drom 跑", "各种症状一起出现"], "system": ["系统", "按音节 sys·tem", "许多部件组成整体"], "table": ["桌；台", "", "operating table 手术台"], "tablet": ["药片", "按音节 tab·let", "桌面一样扁平的小药片"], "team": ["团队", "", "多人协作的医疗团队"], "teeth": ["牙齿（复数）", "tooth 的复数", "两个 o 换两个 e"], "term": ["术语；词项", "", "搜索框里输入的词"], "test": ["检查；试验", "", "skin test 皮试"], "the": ["这；该（定冠词）", "", "指双方都知道的事物"], "therapeutic": ["治疗的", "therapeut-治疗＋-ic", "注意拼写中间是 peu"], "therapist": ["治疗师", "therap-治疗＋-ist 人", "做 therapy 的人"], "therapy": ["治疗；疗法", "therap-治疗＋-y", "治疗方法用 y，治疗师用 ist"], "through": ["通过；经历", "", "go through 从头到尾经历"], "time": ["时间", "", "real-time 当下这一刻"], "to": ["到；向；对", "", "respond to 对…作出反应"], "tomography": ["断层成像", "tomo-切层＋-graphy 成像", "像切面包一样逐层成像"], "toxic": ["有毒的", "tox-毒＋-ic", "形容词以 ic 收尾"], "toxicity": ["毒性", "toxic 有毒的＋-ity", "毒的性质用 ity"], "toxin": ["毒素", "tox-毒＋-in 物质", "有毒的物质"], "traditional": ["传统的", "tradition 传统＋-al", "代代相传的"], "transgression": ["违反；越界", "trans-越过＋gress 走＋-ion", "越过伦理界限"], "transient": ["短暂的", "trans-穿过＋i 走＋-ent", "路过不停留"], "treatment": ["治疗；处理", "treat 治疗＋-ment", "把动作变成名词"], "trial": ["试验；尝试", "try 尝试的名词", "try 换成 trial"], "tuberculin": ["结核菌素", "tubercul-结核＋-in 物质", "结尾 in 表物质"], "tuberculosis": ["结核病", "tubercul-结核＋-osis 病理状态", "结尾 osis 表疾病"], "typical": ["典型的", "typ-类型＋-ical", "代表某种类型"], "ubiquity": ["无处不在；普遍性", "ubiqu-到处＋-ity", "ubiquitous 无处不在的，换名词"], "unhealthy": ["不健康的", "un-不＋healthy 健康的", "健康前面加否定"], "unit": ["单位；病区", "uni-一", "一个独立单元"], "up": ["向上；跟进", "", "follow-up 后续跟进"], "usual": ["通常的", "use 使用的同族词", "as usual 像往常一样"], "vaccine": ["疫苗", "vacc-牛，源于牛痘接种", "联想牛痘疫苗，双 c"], "vessel": ["血管；容器", "", "装着血液的管道"], "virulence": ["毒力", "virulent 毒力强的名词形式", "病原体致病能力的强弱"], "visit": ["就诊；拜访", "vis-看", "去看医生"], "vomiting": ["呕吐", "vomit 呕吐＋-ing", "恶心 nausea 之后可能呕吐"], "waistline": ["腰围；腰线", "waist 腰＋line 线", "绕腰一圈的线"], "ward": ["病房；病区", "", "medical ward 内科病房"], "water": ["水", "", "bottled water 瓶装水"], "weakness": ["虚弱；无力", "weak 弱＋-ness", "虚弱的状态"], "west": ["西方", "", "太阳落下的方向"], "wide": ["广泛的；宽的", "", "双臂张开表示宽"], "widespread": ["广泛分布的", "wide 广＋spread 扩散", "扩散范围很广"], "withdraw": ["撤回；停止", "with-向后＋draw 拉", "把已经采取的治疗撤回"], "x": ["X射线中的 X", "字母 X 表未知", "与 ray 连写时加连字符"], "year": ["年", "", "10-year 作定语时 year 用单数"]};
