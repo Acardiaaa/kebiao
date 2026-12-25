@@ -363,9 +363,13 @@
     mistakesTab.setAttribute('aria-pressed',String(errors));
     mistakes.hidden = !errors;
     if (errors) renderMistakes();
+    const comparing = location.hash === '#compare';
+    contrastPanel.hidden = !comparing;
+    compareTab.setAttribute('aria-pressed',String(comparing));
+    if (comparing) renderContrasts();
     const inTrash = location.hash === '#trash';
     trashPanel.hidden = !inTrash;
-    list.hidden = cards || favorites || inTrash || errors;
+    list.hidden = cards || favorites || inTrash || errors || comparing;
     controls.hidden = !cards;
     favoritesPanel.hidden = !favorites;
     listTab.setAttribute('aria-pressed', String(!list.hidden));
@@ -673,6 +677,106 @@
     mark('known',{input,target:best.target,correct});
   });
 
+  const compareTab = document.querySelector('#compare-tab');
+  const contrastPanel = document.querySelector('#compare-panel');
+  const contrastSearch = document.querySelector('#contrast-search');
+  const quiz = document.querySelector('#contrast-quiz');
+  const references = new Map(items.map(item=>[item.unit+'.'+item.n,item]));
+  const contrasts = JSON.parse(document.querySelector('#contrast-data').textContent)
+    .map(([title,tip,...terms])=>({title,tip,terms:terms.map(([key,ref,note])=>({key,item:references.get(ref),note}))}));
+  const availableTerms = group => group.terms.filter(t=>!discardedIds.has(t.item.id));
+  let testing = false;
+  compareTab.onclick = ()=>location.hash='compare';
+  contrastSearch.oninput = renderContrasts;
+  quiz.onclick = ()=>{
+    testing = !testing;
+    quiz.textContent = testing ? '显示全部英文' : '隐藏英文自测';
+    quiz.setAttribute('aria-pressed',String(testing));
+    renderContrasts();
+  };
+
+  function showRelated(key) {
+    const box = document.querySelector('#word-related');
+    box.replaceChildren();
+    for (const group of contrasts) {
+      const terms = availableTerms(group);
+      if (terms.length<2 || !terms.some(t=>t.key===key)) continue;
+      const section = element('section');
+      section.append(element('small',null,'易混词 · '+group.title));
+      terms.sort((a,b)=>Number(b.key===key)-Number(a.key===key));
+      for (const {key:term,item,note} of terms) {
+        const line = element('div');
+        line.append(element('strong',null,term), '  '+note,element('span',null,item.en+' · '+item.zh));
+        section.append(line);
+      }
+      box.append(section);
+    }
+    box.hidden = !box.childElementCount;
+  }
+
+  function renderContrasts() {
+    stop();
+    const results = document.querySelector('#contrast-list');
+    const query = contrastSearch.value.toLowerCase().trim();
+    const fragment = document.createDocumentFragment();
+    for (const group of contrasts) {
+      const terms = availableTerms(group);
+      if (terms.length<2) continue;
+      const text = [group.title,group.tip,...terms.flatMap(t=>[t.item.en,t.item.zh,t.note])].join(' ').toLowerCase();
+      if (!text.includes(query)) continue;
+      const article = element('article','contrast');
+      const header = element('header');
+      header.append(element('h2',null,group.title));
+      const tip = element('div','contrast-tip',group.tip);
+      tip.hidden = testing;
+      header.append(tip);
+      article.append(header);
+      const grid = element('div','contrast-grid');
+      for (const {item,key,note} of terms) {
+        const cell = element('section');
+        const label = element('div','contrast-label');
+        const source = element('small',null,'U'+item.unit+' · '+String(item.n).padStart(2,'0'));
+        const zh = element(testing?'button':'strong',null,item.zh);
+        label.append(zh,source);
+        const answer = element('div','contrast-answer');
+        const en = element('div','contrast-en');
+        wordButtons(en,item.en);
+        for (const button of en.children) {
+          if (button.textContent.toLowerCase()===key) button.classList.add('focus-word');
+        }
+        const audio = element('button','mode','听读音');
+        audio.type = 'button';
+        audio.dataset.playLabel = '听读音 '+item.zh;
+        audio.setAttribute('aria-label',audio.dataset.playLabel);
+        audio.setAttribute('aria-pressed','false');
+        audio.onclick = ()=>pronounce(audio,item,item.unit);
+        const foot = element('div','contrast-note');
+        foot.append(element('span',null,note),audio);
+        answer.append(en,foot);
+        if (testing) {
+          answer.hidden = true;
+          zh.type='button';
+          zh.setAttribute('aria-expanded','false');
+          zh.onclick = ()=>{
+            if (active===audio) stop();
+            answer.hidden = !answer.hidden;
+            zh.setAttribute('aria-expanded',String(!answer.hidden));
+            tip.hidden = Boolean(grid.querySelector('.contrast-answer[hidden]'));
+          };
+        }
+        cell.append(label,answer);
+        grid.append(cell);
+      }
+      article.append(grid);
+      fragment.append(article);
+    }
+    const count = fragment.childElementCount;
+    document.querySelector('#contrast-count').textContent = count+' 组 · '+(testing?'点中文逐条核对答案':'点英文单词查看释义和构词');
+    results.replaceChildren(fragment);
+    if (!count) results.append(element('p','empty','没有匹配的对比组，试试输入一个单词或中文关键词。'));
+  }
+
+
   const info = document.querySelector('#word-info');
   info.querySelector('button').onclick = ()=>info.close();
   info.onclick = event => { if (event.target===info) info.close(); };
@@ -685,7 +789,9 @@
     lines[0].textContent = meaning;
     lines[1].textContent = root || '基础词，整体记忆';
     lines[2].textContent = hint;
+    showRelated(word.textContent.toLowerCase());
     info.showModal();
+    info.scrollTop = 0;
   });
 
   toggle.addEventListener('click', () => reveal(english.hidden));
