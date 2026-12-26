@@ -51,11 +51,11 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
 .review-ratings [data-rating="mastered"]{background:#236650;color:white}
 
 .row{grid-template-columns:2ch minmax(0,1fr) 44px 44px;column-gap:8px}
-#phrase-list .row{grid-template-columns:2ch minmax(0,1fr) auto;column-gap:8px}
-.phrase-actions{display:grid;grid-template-columns:50px repeat(3,44px);gap:5px}
-@media(max-width:480px){.phrase-actions{grid-template-columns:50px 44px}}
-.phrase-trash{padding:0;font-size:19px}
-.phrase-trash.is-active{background:var(--accent);color:var(--card)}
+#phrase-list .row{grid-template-columns:28px minmax(0,1fr) auto;column-gap:6px}
+.phrase-index{display:grid;justify-items:center;gap:3px}
+.phrase-actions{display:grid;grid-template-columns:48px repeat(2,44px);gap:4px}
+.phrase-trash{width:28px;min-height:28px;padding:0;font-size:14px;background:transparent;color:var(--sub)}
+.phrase-trash:hover,.phrase-trash.is-active{background:var(--soft);color:var(--accent)}
 .row.is-discarded .en,.row.is-discarded .zh{color:var(--sub);text-decoration:line-through}
 .row.is-discarded .phrase-rating{color:var(--sub)}
 #phrase-list .mark-known{padding-inline:3px;white-space:nowrap}
@@ -629,7 +629,6 @@ function row(entry, unit, prefix = '') {
   favorite.type = 'button';
   updateFavorite(favorite,entry,true);
   favorite.addEventListener('click', () => toggleFavorite(entry));
-  item.append(number,copy);
   if (!prefix) {
     const known = element('button','mode mark-known','会了');
     known.type = 'button';
@@ -639,11 +638,13 @@ function row(entry, unit, prefix = '') {
     trash.type = 'button';
     trash.dataset.listTrash = entry.id;
     const actions = element('div','phrase-actions');
-    actions.append(known,play,favorite,trash);
-    item.append(actions);
+    actions.append(known,play,favorite);
+    const index = element('div','phrase-index');
+    index.append(number,trash);
+    item.append(index,copy,actions);
     updateListTrash(item,entry);
   } else {
-    item.append(play,favorite);
+    item.append(number,copy,play,favorite);
     updatePhraseRating(rating);
   }
   return item;
