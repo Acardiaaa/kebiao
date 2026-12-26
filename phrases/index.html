@@ -51,6 +51,10 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
 .review-ratings [data-rating="mastered"]{background:#236650;color:white}
 
 .row{grid-template-columns:2ch minmax(0,1fr) 44px 44px;column-gap:8px}
+#phrase-list .row{grid-template-columns:2ch minmax(0,1fr) 50px 44px 44px;column-gap:6px}
+#phrase-list .mark-known{padding-inline:3px;white-space:nowrap}
+#phrase-list .mark-known[aria-pressed=true]{background:#28588b;color:#fff}
+#phrase-list .mark-known:disabled{opacity:.55}
 .favorite{min-width:44px}
 .favorite[aria-pressed=true]{background:#2563a8;color:white}
 #favorites[hidden]{display:none}
@@ -422,6 +426,12 @@ function updatePhraseRating(label) {
   const count = phraseAgainCounts[id] ?? 0;
   label.textContent = [rating, count ? '不会 ' + count + ' 次' : ''].filter(Boolean).join(' · ');
   label.hidden = !label.textContent;
+  const button = label.closest('.row').querySelector('[data-mark-known]');
+  if (button) {
+    const known = phraseRatings[id] === 'known';
+    button.setAttribute('aria-pressed',String(known));
+    button.disabled = Boolean(phrasePassed[id]) || phraseRatings[id] === 'mastered';
+  }
 }
 const favoriteIds = new Set();
 const trashKey = 'aemp-phrase-trash-v1';
@@ -608,13 +618,21 @@ function row(entry, unit, prefix = '') {
   play.addEventListener('click', () => pronounce(play,entry,unit));
   const rating = element('small','phrase-rating');
   rating.dataset.ratingId = entry.id;
-  updatePhraseRating(rating);
   copy.append(rating);
   const favorite = element('button','mode favorite');
   favorite.type = 'button';
   updateFavorite(favorite,entry,true);
   favorite.addEventListener('click', () => toggleFavorite(entry));
-  item.append(number,copy,play,favorite);
+  item.append(number,copy);
+  if (!prefix) {
+    const known = element('button','mode mark-known','会了');
+    known.type = 'button';
+    known.dataset.markKnown = entry.id;
+    known.setAttribute('aria-label','会了：' + entry.zh);
+    item.append(known);
+  }
+  item.append(play,favorite);
+  updatePhraseRating(rating);
   return item;
 }
 
@@ -659,5 +677,5 @@ mode.addEventListener('click', () => {
 });
 render();
 </script>
-<script src="flashcards.js?v=auto-round-v1"></script>
+<script src="flashcards.js?v=list-known-v1"></script>
 </html>

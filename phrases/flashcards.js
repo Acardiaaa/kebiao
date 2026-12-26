@@ -118,7 +118,8 @@
     const keep = preferred.filter(id=>available.has(id));
     const other = order.value === 'random' ? shuffled(pool) : pool;
     const limit = data.size === 'all' ? pool.length : Number(data.size);
-    const ids = [...new Set([...keep,...other])].slice(0,limit);
+    const spellingCandidates = other.filter(id=>data.ratings[id]==='known');
+    const ids = [...new Set([...keep,...spellingCandidates,...other])].slice(0,limit);
     return {
       batch:{ids,number,size:data.size}, number, done:0, history:[], queue:[...ids],
       spelling:ids.filter(id=>data.ratings[id]==='known')
@@ -898,6 +899,25 @@
     const item = viewed(round());
     if (item) pronounce(listen, item, item.unit);
   });
+  list.addEventListener('click', event => {
+    const button = event.target.closest('[data-mark-known]');
+    if (!button) return;
+    const id = button.dataset.markKnown;
+    if (!eligible(id) || data.ratings[id] === 'known') return;
+
+    data.ratings[id] = 'known';
+    const current = data.rounds[scope.value];
+    if (current?.done === 0 && scopedItems().some(item=>item.id===id)) {
+      const queued = current.batch.ids;
+      const ready = queued.filter(queuedId=>data.ratings[queuedId]==='known');
+      data.rounds[scope.value] = startRound(current.number,[...ready,id,...queued]);
+    }
+    if (data.undo?.id === id) delete data.undo;
+    document.querySelectorAll('[data-rating-id]').forEach(updatePhraseRating);
+    groupProgress();
+    save();
+  });
+
   controls.querySelectorAll('[data-rating]').forEach(button => button.addEventListener('click', () => mark(button.dataset.rating)));
   showView();
 })();
