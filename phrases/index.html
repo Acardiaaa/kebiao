@@ -222,7 +222,8 @@ body:has(.card-only){overflow-x:clip}
 .spelling-history .correction{margin:0}
 .spelling-history .error-count{white-space:nowrap;font-variant-numeric:tabular-nums}
 .spelling-legacy-note{display:block;margin-bottom:8px}
-#review-next{width:100%;background:var(--accent);color:var(--card);margin-top:10px}
+#review-round-toast{position:fixed;z-index:10;left:50%;top:max(14px,env(safe-area-inset-top));transform:translateX(-50%);pointer-events:none;padding:9px 17px;border-radius:22px;background:var(--ink);color:var(--card);font-size:14px;font-weight:600;box-shadow:0 4px 14px #182c4233;white-space:nowrap}
+#review-round-toast:empty{display:none}
 #review-card[data-tone="passed"]{--tone:#f2faf6;--deep:#a1c9b3;--card-border:#89b39e}
 @media(prefers-color-scheme:dark){#review-card[data-tone="passed"]{--tone:#22342e;--deep:#3c624f;--card-border:#609378}}
 
@@ -342,7 +343,7 @@ body:has(.card-only){overflow-x:clip}
   </div>
   <p id="review-end" tabindex="-1" hidden></p>
   <button type="button" class="mode" id="review-last" hidden>回看最后一词</button>
-  <button type="button" class="mode" id="review-next" hidden>开始下一轮</button>
+  <div id="review-round-toast" role="status"></div>
 
 </section>
 <section id="compare-panel" hidden aria-label="对比记忆">
@@ -658,5 +659,5 @@ mode.addEventListener('click', () => {
 });
 render();
 </script>
-<script src="flashcards.js?v=spell-history-v1"></script>
+<script src="flashcards.js?v=auto-round-v1"></script>
 </html>

@@ -43,7 +43,19 @@
   const english = controls.querySelector('#review-answer');
   const listen = controls.querySelector('#review-audio');
   const end = controls.querySelector('#review-end');
-  const next = controls.querySelector('#review-next');
+  const roundToast = controls.querySelector('#review-round-toast');
+  let roundToastTimer;
+
+  function clearRoundToast() {
+    clearTimeout(roundToastTimer);
+    roundToast.textContent = '';
+  }
+
+  function announceRound() {
+    clearRoundToast();
+    roundToast.textContent = '下一轮开始';
+    roundToastTimer = setTimeout(clearRoundToast,1200);
+  }
   const spelling = controls.querySelector('#review-spelling');
   const spellingInput = controls.querySelector('#review-spelling-input');
   const spellingResult = controls.querySelector('#review-spelling-result');
@@ -141,8 +153,9 @@
   function canUndo(current) {
     const previous = data.undo;
     return previous?.scope === scope.value &&
-      previous.round.batch.number === current.batch.number &&
-      previous.round.batch.size === current.batch.size;
+      previous.round.batch.size === current.batch.size &&
+      (previous.round.batch.number === current.batch.number ||
+        (previous.round.batch.number + 1 === current.batch.number && current.done === 0));
   }
 
   function clearUndo() {
@@ -225,8 +238,15 @@
     if (!showAnswer) answerReview = null;
     stop();
     status.textContent = '';
-    const current = round();
+    let current = round();
     current.queue = [...new Set(current.queue.filter(id=>eligible(id) && !current.history.includes(id)))];
+    if (!answerReview && cursor === null && !current.queue.length) {
+      const following = startRound(current.number + 1,current.batch.ids);
+      if (following.queue.length) {
+        data.rounds[scope.value] = current = following;
+        announceRound();
+      }
+    }
     current.spelling = [...new Set([...current.spelling,...current.queue.filter(id=>data.ratings[id]==='known')])];
     current.history = current.history.filter(id => !discardedIds.has(id));
     undo.disabled = !canUndo(current);
@@ -237,18 +257,13 @@
     const item = viewed(current);
     previous.disabled = index === 0;
     forward.disabled = !answerReview && index >= available - (current.queue.length ? 1 : 0);
-    const remaining = current.queue.length;
     groupProgress();
-    const pending = scopedItems().filter(item=>eligible(item.id)).length;
     position.textContent = '第 ' + current.number + ' 轮 · ' + (item
       ? '第 ' + (index + 1) + ' / ' + available + ' 张' + (lookingBack ? ' · 已练过' : '')
       : '本轮结束');
     card.hidden = !item;
-    next.hidden = Boolean(item) || remaining > 0 || pending === 0;
-    const count = data.size === 'all' ? pending : Math.min(Number(data.size),pending);
-    next.textContent = '开始下一轮（' + count + ' 词）';
     end.hidden = Boolean(item);
-    end.textContent = pending ? '本轮完成，下一轮优先复习待练词。' : '当前范围已全部完成。';
+    end.textContent = '当前范围已全部完成。';
     last.hidden = Boolean(item) || current.history.length === 0;
     const spellMode = item && current.spelling.includes(item.id);
     const result = spellMode && lookingBack && current.answers?.[item.id];
@@ -278,7 +293,7 @@
   function advanceFromAnswer() {
     cursor = answerReview.nextCursor;
     paint();
-    (card.hidden ? (next.hidden ? end : next) : toggle).focus({preventScroll:true});
+    (card.hidden ? end : toggle.hidden ? listen : toggle).focus({preventScroll:true});
   }
 
   function mark(rating,attempt = null) {
@@ -338,7 +353,8 @@
       };
       cursor = current.history.length - 1;
     }
-    if (rating === 'again' && !english.hidden) {
+    if (!english.hidden && (rating === 'again' || (index >= 0 && !current.queue.length))) {
+      forward.disabled = false;
       turnCard(1);
       return;
     }
@@ -380,6 +396,7 @@
     cardTab.setAttribute('aria-pressed', String(cards));
     favoritesTab.setAttribute('aria-pressed', String(favorites));
     if (cards) paint();
+    else clearRoundToast();
     if (favorites) renderFavorites();
     if (inTrash) renderTrash();
   }
@@ -570,6 +587,7 @@
     else data.againCounts[previous.id] = previous.count;
     delete data.undo;
     document.querySelectorAll('[data-rating-id]').forEach(updatePhraseRating);
+    clearRoundToast();
     paint();
     toggle.focus({ preventScroll: true });
     status.textContent = '已撤销评分。';
@@ -881,14 +899,6 @@
     if (item) pronounce(listen, item, item.unit);
   });
   controls.querySelectorAll('[data-rating]').forEach(button => button.addEventListener('click', () => mark(button.dataset.rating)));
-  next.addEventListener('click', () => {
-    cursor = null;
-    const current = round();
-    clearUndo();
-    data.rounds[scope.value] = startRound(current.number + 1,current.batch.ids);
-    paint();
-    toggle.focus();
-  });
   showView();
 })();
 
