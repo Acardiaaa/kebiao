@@ -900,6 +900,22 @@
     if (item) pronounce(listen, item, item.unit);
   });
   list.addEventListener('click', event => {
+    const trashButton = event.target.closest('[data-list-trash]');
+    if (!trashButton) return;
+    const item = byId.get(trashButton.dataset.listTrash);
+    const restoring = discardedIds.delete(item.id);
+    if (!restoring) {
+      discardedIds.add(item.id);
+      if (data.undo?.id === item.id) delete data.undo;
+    }
+    saveDiscarded();
+    updateListTrash(trashButton.closest('.row'),item);
+    groupProgress();
+    save();
+    status.textContent = restoring ? '已还原词组。' : '已移入垃圾桶。';
+  });
+
+  list.addEventListener('click', event => {
     const button = event.target.closest('[data-mark-known]');
     if (!button) return;
     const id = button.dataset.markKnown;

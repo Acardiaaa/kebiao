@@ -51,7 +51,13 @@ nav button[aria-pressed=true],.mode[aria-pressed=true]{background:#2563a8;color:
 .review-ratings [data-rating="mastered"]{background:#236650;color:white}
 
 .row{grid-template-columns:2ch minmax(0,1fr) 44px 44px;column-gap:8px}
-#phrase-list .row{grid-template-columns:2ch minmax(0,1fr) 50px 44px 44px;column-gap:6px}
+#phrase-list .row{grid-template-columns:2ch minmax(0,1fr) auto;column-gap:8px}
+.phrase-actions{display:grid;grid-template-columns:50px repeat(3,44px);gap:5px}
+@media(max-width:480px){.phrase-actions{grid-template-columns:50px 44px}}
+.phrase-trash{padding:0;font-size:19px}
+.phrase-trash.is-active{background:var(--accent);color:var(--card)}
+.row.is-discarded .en,.row.is-discarded .zh{color:var(--sub);text-decoration:line-through}
+.row.is-discarded .phrase-rating{color:var(--sub)}
 #phrase-list .mark-known{padding-inline:3px;white-space:nowrap}
 #phrase-list .mark-known[aria-pressed=true]{background:#28588b;color:#fff}
 #phrase-list .mark-known:disabled{opacity:.55}
@@ -430,7 +436,7 @@ function updatePhraseRating(label) {
   if (button) {
     const known = phraseRatings[id] === 'known';
     button.setAttribute('aria-pressed',String(known));
-    button.disabled = Boolean(phrasePassed[id]) || phraseRatings[id] === 'mastered';
+    button.disabled = discardedIds.has(id) || Boolean(phrasePassed[id]) || phraseRatings[id] === 'mastered';
   }
 }
 const favoriteIds = new Set();
@@ -629,11 +635,29 @@ function row(entry, unit, prefix = '') {
     known.type = 'button';
     known.dataset.markKnown = entry.id;
     known.setAttribute('aria-label','会了：' + entry.zh);
-    item.append(known);
+    const trash = element('button','mode phrase-trash','🗑︎');
+    trash.type = 'button';
+    trash.dataset.listTrash = entry.id;
+    const actions = element('div','phrase-actions');
+    actions.append(known,play,favorite,trash);
+    item.append(actions);
+    updateListTrash(item,entry);
+  } else {
+    item.append(play,favorite);
+    updatePhraseRating(rating);
   }
-  item.append(play,favorite);
-  updatePhraseRating(rating);
   return item;
+}
+
+function updateListTrash(row,entry) {
+  const discarded = discardedIds.has(entry.id);
+  const button = row.querySelector('[data-list-trash]');
+  const action = discarded ? '还原' : '移入垃圾桶';
+  row.classList.toggle('is-discarded',discarded);
+  button.classList.toggle('is-active',discarded);
+  button.setAttribute('aria-label',action+'：'+entry.zh);
+  button.title = action;
+  updatePhraseRating(row.querySelector('[data-rating-id]'));
 }
 
 function render() {
@@ -643,7 +667,7 @@ function render() {
   const sections = [];
   for (const unit of units) {
     if (!query && selected && unit.number !== selected) continue;
-    const entries = unit.entries.filter(entry => !discardedIds.has(entry.id) && (entry.en + ' ' + entry.zh).toLowerCase().includes(query));
+    const entries = unit.entries.filter(entry => (entry.en + ' ' + entry.zh).toLowerCase().includes(query));
     if (!entries.length) continue;
     if (!query && selected) Promise.resolve(loadPack(unit.number)).catch(() => {});
     const section = element('section','list');
@@ -677,5 +701,5 @@ mode.addEventListener('click', () => {
 });
 render();
 </script>
-<script src="flashcards.js?v=list-known-v1"></script>
+<script src="flashcards.js?v=list-trash-v1"></script>
 </html>
